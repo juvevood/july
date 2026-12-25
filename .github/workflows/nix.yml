@@ -9,11 +9,6 @@ on:
       - docs/**
       - packaging/**
   pull_request:
-    paths:
-      - flake.nix
-      - flake.lock
-      - CMakeLists.txt
-      - cmake/**
   workflow_dispatch:
 
 permissions:
