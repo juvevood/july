@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.13](https://github.com/juvevood/july/compare/v0.1.12...v0.1.13) (2026-12-25)
+
+
+### Bug Fixes
+
+* preserve M3U8 track metadata after the July rename ([c9141f8](https://github.com/juvevood/july/commit/c9141f85bfaf65ca96f3f6561791ba561ccb2833))
+
 ## 0.1.12
 
 * Introduce July branding and independent update channels.
