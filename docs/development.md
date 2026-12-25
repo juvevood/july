@@ -22,7 +22,7 @@ sudo pacman -S --needed base-devel cmake ninja shaderc vulkan-headers wayland-pr
 
 ## Linux 发布包
 
-在 Ubuntu 26.10 的 x64 或 arm64 环境中，从仓库根目录执行以下命令。脚本按当前 CPU 架构生成 `dist/july-v<version>-linux-<arch>.tar.gz`，使用系统动态库。
+在 Ubuntu 26.10 的 x64 或 arm64 环境中，从仓库根目录执行以下命令。脚本按当前 CPU 架构生成 `dist/july-v<version>-linux-<arch>.tar.gz`，将应用运行库收进归档。glibc、Wayland、Vulkan 驱动和 PipeWire 仍由宿主系统提供。NixOS 用户使用项目 flake。
 
 ```sh
 sudo bash .github/ci/linux-deps.sh

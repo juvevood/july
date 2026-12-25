@@ -120,7 +120,7 @@ tar -xzf july-v*-linux-*.tar.gz
 ./july/bin/july
 ```
 
-预编译包基于 Ubuntu 26.10，依赖系统提供兼容的动态库、Wayland、Vulkan 驱动和 PipeWire。解压后的 `july/runtime-libraries.txt` 列出了所需动态库。要添加应用菜单入口，可将 `july/bin` 和 `july/share` 复制到 `~/.local/`，并确保 `~/.local/bin` 在 `PATH` 中。
+预编译包基于 Ubuntu 26.10，已携带应用所需的动态库。运行仍需系统提供兼容的 glibc、Wayland 会话、Vulkan 驱动和 PipeWire 服务。NixOS 用户请使用下方的 Nix Flake。要添加应用菜单入口，可将 `july/bin` 和 `july/share` 复制到 `~/.local/`，并确保 `~/.local/bin` 在 `PATH` 中。
 
 ### NixOS / Nix Flake
 

@@ -4,7 +4,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-    ca-certificates git cmake ninja-build g++-16 pkg-config glslc \
+    ca-certificates git cmake ninja-build g++-16 pkg-config glslc patchelf \
     libcurl4-openssl-dev libssl-dev zlib1g-dev libsystemd-dev libsqlite3-dev \
     make libmpg123-dev libexpat1-dev libflac-dev \
     libogg-dev libopus-dev libvorbis-dev libpipewire-0.3-dev libtag-dev \
