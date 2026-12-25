@@ -95,6 +95,7 @@ namespace july {
         };
 
         struct RecommendState {
+            int counts_loading = 0;
             uint64_t hero_play_gen = 0;
             std::optional<HeroPending> hero_loading;
             uint64_t bento_visit = 0;

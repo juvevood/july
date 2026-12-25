@@ -13,6 +13,8 @@ namespace july::bili {
     Result<Batch> parse_video_search(const json::Value &body, int offset, int limit);
     Result<Batch> parse_uploader_search(const json::Value &body, int offset, int limit);
     Result<std::vector<Track>> pages_from_view(const json::Value &body);
+    std::string_view lyric_title(std::string_view title);
+    std::vector<LyricLine> match_lyrics(std::string_view title, uint32_t duration, const json::Value &results);
     Result<Stream> select_audio(const json::Value &body, Quality quality);
     Result<CommentPage> parse_replies(const json::Value &body, std::string_view self);
 
@@ -48,6 +50,7 @@ namespace july::bili {
         Task<Result<Stream>> stream(Track track, Quality quality) override;
         Task<Result<std::vector<LyricLine>>> lyrics(Track) override;
         Task<Result<std::vector<Track>>> tracks(Card card) override;
+        Task<Result<std::pair<Card, std::vector<Card>>>> user_playlists(std::string uid) override;
         Task<Result<PlaylistInfo>> playlist(Card card) override;
         Task<Result<std::vector<Card>>> recommended_playlists() override;
         Task<Result<std::vector<Card>>> toplists() override;
@@ -65,6 +68,7 @@ namespace july::bili {
     private:
         Task<Result<json::Value>> view(const TrackRef &id);
         Task<Result<std::string>> aid_of(std::string id);
+        Task<Result<std::vector<Track>>> folder_tracks(std::string id);
         Task<Result<std::vector<Track>>> season_tracks(std::string mid, std::string season);
         std::string qr_key_;
         uint64_t qr_gen_ = 0;

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
-#include <limits>
+#include <cmath>
 #include <tuple>
 
 #include "core/encoding.hpp"
@@ -153,7 +153,7 @@ namespace july::bili {
             track.source = Source::bilibili;
             if (pages > 1) {
                 track.album = track.title;
-                track.album_id = bvid;
+                track.album_id = cid.empty() ? track.id : bvid;
             }
             return track;
         }
@@ -181,6 +181,10 @@ namespace july::bili {
             std::string bvid = json::text(item, "bvid");
             if (bvid.empty()) {
                 bvid = json::text(item, "mv_bvid");
+            }
+            if (bvid.empty() && !json::field(item, "creation_bvid").is_null()) {
+                return video_track(json::text(item, "creation_bvid"), json::text(item, "creation_first_cid"), json::text(item, "creation_aid"), std::move(title),
+                                   std::move(name), {}, cover_of(item, "mv_cover"), duration_of(json::field(item, "creation_duration")), 1, 1);
             }
             if (bvid.empty()) {
                 const auto arcurl = json::text(item, "arcurl");
@@ -568,6 +572,7 @@ namespace july::bili {
     : client(loop, http, std::move(api), std::move(passport), std::move(search)) {
         capabilities.search = {true, false, true, false, false};
         capabilities.toplists = true;
+        capabilities.library = true;
         capabilities.artist_intro = true;
         capabilities.comments = {true, false, false, false};
         capabilities.comment_sort = capabilities.comment_replies = capabilities.comment_likes = capabilities.comment_post = true;
@@ -821,49 +826,169 @@ namespace july::bili {
         co_return select_audio(*data, quality);
     }
 
-    Task<Result<std::vector<LyricLine>>> Bilibili::lyrics(Track track) {
-        if (trim(track.title).empty()) {
-            co_return std::vector<LyricLine>{};
+    std::string_view lyric_title(std::string_view title) {
+        constexpr std::string_view open = "《", close = "》";
+        auto rest = title;
+        for (auto start = rest.find(open); start != rest.npos; start = rest.find(open)) {
+            rest.remove_prefix(start + open.size());
+            const auto end = rest.find(close);
+            if (end == rest.npos) {
+                break;
+            }
+            if (const auto song = trim(rest.substr(0, end)); !song.empty()) {
+                return song;
+            }
+            rest.remove_prefix(end + close.size());
         }
+        title = trim(title);
+        constexpr std::string_view end_tag = "】";
+        while (title.starts_with("【")) {
+            const auto end = title.find(end_tag);
+            if (end == title.npos || trim(title.substr(end + end_tag.size())).empty()) {
+                break;
+            }
+            title = trim(title.substr(end + end_tag.size()));
+        }
+        for (const std::string_view marker : {"【", "｜", "|", "(", "（", "["}) {
+            const auto pos = title.find(marker);
+            if (pos == title.npos || pos == 0) {
+                continue;
+            }
+            const auto suffix = title.substr(pos);
+            if (marker == "【" || marker == "｜" || marker == "|" || contains_ci(suffix, "official") || contains_ci(suffix, "lyrics") ||
+                contains_ci(suffix, "video") || contains_ci(suffix, "audio") || contains_ci(suffix, "mv") || suffix.contains("歌词")) {
+                title = trim(title.substr(0, pos));
+            }
+        }
+        if (const auto dash = title.find(" - "); dash != title.npos) {
+            const auto right = trim(title.substr(dash + 3));
+            return contains_ci(right, "official") || contains_ci(right, "lyrics") ? trim(title.substr(0, dash)) : right;
+        }
+        return title;
+    }
+
+    std::vector<LyricLine> match_lyrics(std::string_view title, uint32_t duration, const json::Value &results) {
         const auto key = [](std::string_view text) {
             std::string result;
             for (const unsigned char c : text) {
                 if (c >= 0x80 || std::isalnum(c)) {
-                    result.push_back(static_cast<char>(c));
+                    result.push_back(static_cast<char>(ascii_fold(c)));
                 }
             }
             return result;
         };
-        const auto title_key = key(track.title);
-        auto body = co_await client.get_url("https://lrclib.net/api/search?q=" + encoding::url_encode(track.title));
-        if (!body) {
-            co_return std::vector<LyricLine>{};
+        const auto target = key(lyric_title(title));
+        if (target.empty()) {
+            return {};
         }
-        const json::Value *best = nullptr;
-        std::tuple<int, uint32_t, int> best_score{std::numeric_limits<int>::max(), std::numeric_limits<uint32_t>::max(), std::numeric_limits<int>::max()};
-        int index = 0;
-        for (const auto &item : json::array(*body)) {
-            const auto synced = json::text(item, "syncedLyrics");
+        std::optional<std::tuple<bool, bool, double, bool>> best;
+        std::vector<LyricLine> lines;
+        for (const auto &item : json::array(results)) {
+            const auto synced = json::text_view(json::field(item, "syncedLyrics"));
             if (synced.empty()) {
-                ++index;
                 continue;
             }
-            const auto candidate_key = key(json::text(item, "trackName"));
-            const int title_score = candidate_key == title_key                                                                                 ? 0
-                                    : candidate_key.find(title_key) != std::string::npos || title_key.find(candidate_key) != std::string::npos ? 1
-                                                                                                                                               : 2;
-            const auto duration = static_cast<uint32_t>(std::max(0.0, json::number(json::field(item, "duration"))));
-            const auto diff = track.duration > 0 && duration > 0 ? (track.duration > duration ? track.duration - duration : duration - track.duration) : 0;
-            const std::tuple score{title_score, diff, index++};
-            if (score < best_score) {
-                best = &item;
-                best_score = score;
+            const auto name = json::text_view(json::field(item, "trackName"));
+            const bool exact = key(name) == target;
+            if (!exact) {
+                const auto suffix = std::min({name.find_first_of("(["), name.find("（"), name.find(" - ")});
+                if (key(name.substr(0, suffix)) != target) {
+                    continue;
+                }
             }
+            const double seconds = json::number(json::field(item, "duration"));
+            const bool timed = duration && seconds > 0;
+            const double diff = timed ? std::abs(seconds - duration) : 0;
+            const auto artist = trim(json::text_view(json::field(item, "artistName")));
+            const bool mentioned = !artist.empty() && contains_ci(title, artist);
+            const std::tuple score{!timed, !mentioned, diff, !exact};
+            if (diff > 8 || (!timed && !exact) || (best && score >= *best)) {
+                continue;
+            }
+            auto parsed = parse_lyrics(synced, json::text_view(json::field(item, "translatedLyrics")));
+            if (parsed.empty() || (duration && parsed.back().time > duration + 2.0) || (parsed.size() > 3 && parsed.back().time == parsed.front().time)) {
+                continue;
+            }
+            best = score;
+            lines = std::move(parsed);
         }
-        if (!best) {
+        return lines;
+    }
+
+    Task<Result<std::vector<LyricLine>>> Bilibili::lyrics(Track track) {
+        const auto title = lyric_title(track.title);
+        if (title.empty()) {
             co_return std::vector<LyricLine>{};
         }
-        co_return parse_lyrics(json::text(*best, "syncedLyrics"), json::text(*best, "translatedLyrics"));
+        const auto encoded = encoding::url_encode(title);
+        for (const auto field : {"track_name", "q"}) {
+            auto body = co_await client.get_url(std::format("https://lrclib.net/api/search?{}={}", field, encoded));
+            if (body) {
+                auto lines = match_lyrics(track.title, track.duration, *body);
+                if (!lines.empty()) {
+                    co_return lines;
+                }
+            }
+        }
+        co_return std::vector<LyricLine>{};
+    }
+
+    Task<Result<std::pair<Card, std::vector<Card>>>> Bilibili::user_playlists(std::string uid) {
+        auto body = co_await client.get("/x/v3/fav/folder/created/list-all", {{"up_mid", uid}}, false);
+        if (!body) {
+            co_return std::unexpected(body.error());
+        }
+        std::pair<Card, std::vector<Card>> lists;
+        if (json::count(json::field(*body, "code"), -1) == 0 && json::field(*body, "data").is_null()) {
+            co_return lists;
+        }
+        auto data = data_of(std::move(*body));
+        if (!data) {
+            co_return std::unexpected(data.error());
+        }
+        for (const auto &folder : json::array(json::field(*data, "list"))) {
+            const auto id = json::text(folder, "id");
+            if (!digits(id)) {
+                continue;
+            }
+            lists.second.push_back({.kind = CardKind::playlist,
+                                    .source = Source::bilibili,
+                                    .id = std::format("folder:{}:{}", uid, id),
+                                    .title = json::text(folder, "title"),
+                                    .cover = cover_of(folder, "cover"),
+                                    .count = json::count(json::field(folder, "media_count")),
+                                    .count_kind = Card::Count::songs,
+                                    .owned = true,
+                                    .commentable = false});
+        }
+        co_return lists;
+    }
+
+    Task<Result<std::vector<Track>>> Bilibili::folder_tracks(std::string id) {
+        std::vector<Track> tracks;
+        for (int page = 1;; ++page) {
+            auto body = co_await client.get("/x/v3/fav/resource/list", {{"media_id", id}, {"pn", std::to_string(page)}, {"ps", "20"}}, false);
+            if (!body) {
+                co_return std::unexpected(body.error());
+            }
+            auto data = data_of(std::move(*body));
+            if (!data) {
+                co_return std::unexpected(data.error());
+            }
+            const auto items = json::array(json::field(*data, "medias"));
+            for (const auto &item : items) {
+                auto bv = json::text(item, "bvid");
+                if (json::count(json::field(item, "type")) != 2 || !bvid_text(bv) || (json::count(json::field(item, "attr")) & 1)) {
+                    continue;
+                }
+                const auto &upper = json::field(item, "upper");
+                tracks.push_back(video_track(std::move(bv), {}, json::text(item, "id"), json::text(item, "title"), json::text(upper, "name"), json::text(upper, "mid"),
+                                             cover_of(item, "cover"), duration_of(json::field(item, "duration")), 1, json::count(json::field(item, "page"))));
+            }
+            if (items.empty() || !json::boolean(json::field(*data, "has_more"))) {
+                co_return tracks;
+            }
+        }
     }
 
     Task<Result<std::vector<Track>>> Bilibili::season_tracks(std::string mid, std::string season) {
@@ -905,44 +1030,18 @@ namespace july::bili {
             if (!data) {
                 co_return std::unexpected(data.error());
             }
+            const auto *years = json::field(*data, "list").get_if<json::Value::object_t>();
+            if (!years) {
+                co_return std::unexpected("Bilibili returned an invalid response");
+            }
             std::string list_id;
-            int64_t best = -1;
-            auto periods_in = [&](const auto &self, const json::Value &value) -> void {
-                for (const auto &item : json::array(value)) {
-                    const int64_t period = static_cast<int64_t>(json::number(json::first(item, {"period", "publish_time", "id", "ID"})));
-                    std::string id = json::text(item, "id");
-                    if (id.empty()) {
-                        id = json::text(item, "list_id");
-                    }
-                    if (id.empty()) {
-                        id = json::text(item, "ID");
-                    }
-                    if (!id.empty() && period >= best) {
-                        best = period;
-                        list_id = std::move(id);
-                    }
-                    self(self, json::field(item, "list"));
-                    self(self, json::field(item, "all_period"));
-                }
-                if (const auto *object = value.get_if<json::Value::object_t>()) {
-                    for (const auto &[key, child] : *object) {
-                        if (key != "data") {
-                            self(self, child);
-                        }
-                    }
-                }
-            };
-            periods_in(periods_in, *data);
-            periods_in(periods_in, json::field(*data, "all_period"));
-            periods_in(periods_in, json::field(*data, "list"));
-            /* Older responses expose the periods directly under one of these keys. */
-            for (const auto &item : json::array(video_list(*data))) {
-                const int64_t period = static_cast<int64_t>(json::number(json::first(item, {"period", "publish_time", "id"})));
-                if (period >= best) {
-                    best = period;
-                    list_id = json::text(item, "id");
-                    if (list_id.empty()) {
-                        list_id = json::text(item, "list_id");
+            double latest = 0;
+            for (const auto &[year, periods] : *years) {
+                for (const auto &period : json::array(periods)) {
+                    const auto published = json::number(json::field(period, "publish_time"));
+                    if (published > latest) {
+                        latest = published;
+                        list_id = json::text(period, "ID");
                     }
                 }
             }
@@ -970,11 +1069,17 @@ namespace july::bili {
             }
             co_return videos_in(*data);
         }
-        if (card.id.starts_with("season:")) {
+        if (card.id.starts_with("season:") || card.id.starts_with("folder:")) {
             const auto rest = std::string_view(card.id).substr(7);
             const auto colon = rest.find(':');
             if (colon == rest.npos || colon == 0 || colon + 1 >= rest.size()) {
                 co_return std::unexpected("Bilibili returned an invalid response");
+            }
+            if (card.id.starts_with("folder:")) {
+                if (rest.substr(0, colon) != client.get("mid")) {
+                    co_return std::unexpected("Bilibili session changed; retry the action");
+                }
+                co_return co_await folder_tracks(std::string(rest.substr(colon + 1)));
             }
             co_return co_await season_tracks(std::string(rest.substr(0, colon)), std::string(rest.substr(colon + 1)));
         }
@@ -997,38 +1102,65 @@ namespace july::bili {
 
     Task<Result<std::vector<Card>>> Bilibili::toplists() {
         std::vector<Card> cards;
-        cards.push_back({.kind = CardKind::playlist, .source = Source::bilibili, .id = "rank:music", .title = std::string(july::tr("Music chart")), .commentable = false});
-        cards.push_back({.kind = CardKind::playlist, .source = Source::bilibili, .id = "rank:hot", .title = std::string(july::tr("Music hot")), .commentable = false});
-        co_return cards;
-    }
-
-    Task<Result<std::vector<Card>>> Bilibili::recommended_playlists() {
-        auto cards = co_await toplists();
-        if (!cards) {
-            co_return std::unexpected(cards.error());
-        }
-        std::vector<Card> available;
         std::string error;
-        for (auto &card : *cards) {
+        for (const auto &[id, title] : {std::pair{"rank:music", "Music chart"}, std::pair{"rank:hot", "Music hot"}}) {
+            Card card{.kind = CardKind::playlist, .source = Source::bilibili, .id = id, .title = std::string(july::tr(title)), .commentable = false};
             auto songs = co_await tracks(card);
             if (!songs) {
-                if (error.empty()) {
-                    error = songs.error();
-                }
+                error = std::move(songs.error());
                 continue;
             }
             if (songs->empty()) {
                 continue;
             }
-            card.cover = songs->front().cover;
+            for (auto &song : *songs) {
+                if (!song.cover.empty()) {
+                    card.cover = std::move(song.cover);
+                    break;
+                }
+            }
             card.count = static_cast<int>(songs->size());
             card.count_kind = Card::Count::songs;
-            available.push_back(std::move(card));
+            cards.push_back(std::move(card));
         }
-        if (available.empty() && !error.empty()) {
+        if (cards.empty() && !error.empty()) {
             co_return std::unexpected(std::move(error));
         }
-        co_return available;
+        co_return cards;
+    }
+
+    Task<Result<std::vector<Card>>> Bilibili::recommended_playlists() {
+        // /c/music uses region 1003 for its video feed.
+        std::vector<Card> cards;
+        cards.reserve(30);
+        for (int page = 1; page <= 2; ++page) {
+            auto body = co_await client.get("/x/web-interface/region/feed/rcmd",
+                                           {{"display_id", std::to_string(page)}, {"request_cnt", "15"}, {"from_region", "1003"}, {"device", "web"}, {"plat", "30"}}, false);
+            auto data = std::move(body).and_then(data_of);
+            if (!data) {
+                if (!cards.empty()) {
+                    break;
+                }
+                co_return std::unexpected(data.error());
+            }
+            const auto archives = json::array(json::field(*data, "archives"));
+            if (archives.empty()) {
+                break;
+            }
+            for (const auto &item : archives) {
+                auto id = json::text(item, "bvid");
+                if (id.empty() || std::ranges::contains(cards, id, &Card::id)) {
+                    continue;
+                }
+                cards.push_back({.kind = CardKind::album,
+                                 .source = Source::bilibili,
+                                 .id = std::move(id),
+                                 .title = plain(json::text(item, "title")),
+                                 .subtitle = json::text(json::field(item, "author"), "name"),
+                                 .cover = cover_of(item)});
+            }
+        }
+        co_return cards;
     }
 
     Task<Result<AlbumInfo>> Bilibili::album(std::string id) {

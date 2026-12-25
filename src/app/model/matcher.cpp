@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "bili/bili.hpp"
 #include "core/string_map.hpp"
 #include "core/utf8.hpp"
 
@@ -627,15 +628,41 @@ namespace july {
             co_return PlatformStream{.signed_in = signed_in};
         }
 
+        struct LyricSearch {
+            std::string query;
+            NormalizedTarget norm;
+            std::string_view video_title;
+
+            explicit LyricSearch(const Track &track) {
+                if (track.source == Source::bilibili) {
+                    // An uploader is not necessarily a performer.
+                    video_title = track.title;
+                    query = bili::lyric_title(video_title);
+                    norm = NormalizedTarget(Track{.title = query, .duration = track.duration});
+                } else {
+                    query = match_query(track);
+                    norm = NormalizedTarget(track);
+                }
+            }
+
+            MatchScore score(const Track &candidate, MatchScratch &scratch) const {
+                auto match = score_against(norm, candidate, scratch);
+                if (match.acceptable && !video_title.empty() && !candidate.artist.empty() && contains_ci(video_title, candidate.artist)) {
+                    match.score += 12;
+                }
+                return match;
+            }
+        };
+
         struct PlatformLyrics {
             std::optional<FallbackLyrics> match;
             bool word_timed = false;
             int quality = -1;
         };
 
-        Task<PlatformLyrics> lookup_platform_lyrics(Env &env, SourceKey key, const std::string &query, const NormalizedTarget &norm, bool need_word_timing) {
+        Task<PlatformLyrics> lookup_platform_lyrics(Env &env, SourceKey key, const LyricSearch &search, bool need_word_timing) {
             Provider &provider = env.provider(key.source, key.instance);
-            auto res = co_await provider.search(query, SearchKind::tracks, 0, 10);
+            auto res = co_await provider.search(search.query, SearchKind::tracks, 0, 10);
             if (!res || res->tracks.empty()) {
                 co_return PlatformLyrics{};
             }
@@ -643,7 +670,7 @@ namespace july {
             ranked.reserve(res->tracks.size());
             MatchScratch sc;
             for (size_t i = 0; i < res->tracks.size(); ++i) {
-                const auto m = score_against(norm, res->tracks[i], sc);
+                const auto m = search.score(res->tracks[i], sc);
                 // Strict matching so cross-platform lyrics stay synchronized with the playing track.
                 if (m.acceptable && m.score >= 70 && m.duration_diff <= 4) {
                     ranked.emplace_back(m.score, i);
@@ -657,7 +684,7 @@ namespace july {
             for (size_t k = 0; k < tries; ++k) {
                 Track cand = res->tracks[ranked[k].second];
                 auto r = co_await provider.lyrics(cand);
-                if (!r || r->empty()) {
+                if (!r || r->empty() || (!search.video_title.empty() && search.norm.duration && r->back().time > search.norm.duration + 2.0)) {
                     continue;
                 }
                 if (has_word_timing(*r)) {
@@ -733,8 +760,8 @@ namespace july {
     }
 
     Task<std::optional<FallbackLyrics>> find_fallback_lyrics(Env &env, const Track &target, bool need_word_timing) {
-        const std::string query = match_query(target);
-        if (query.empty()) {
+        const LyricSearch search(target);
+        if (search.query.empty()) {
             co_return std::nullopt;
         }
         auto platform_rank = [](Source s) {
@@ -781,11 +808,10 @@ namespace july {
             return platform_rank(a.source) < platform_rank(b.source);
         });
 
-        const NormalizedTarget norm(target);
         std::vector<Task<PlatformLyrics>> tasks;
         tasks.reserve(order.size());
         for (const auto &key : order) {
-            tasks.push_back(lookup_platform_lyrics(env, key, query, norm, need_word_timing));
+            tasks.push_back(lookup_platform_lyrics(env, key, search, need_word_timing));
         }
         co_return co_await race_tasks<FallbackLyrics>(std::move(tasks), [](auto &state, size_t index) {
             auto &slot = *state.slots[index];
@@ -806,7 +832,7 @@ namespace july {
     }
 
     Task<std::vector<LyricCandidate>> find_lyric_candidates(Env &env, const Track &target) {
-        const std::string query = match_query(target);
+        const LyricSearch search(target);
         std::vector<SourceKey> sources;
         for (const auto &entry : env.providers.entries()) {
             if (entry.source == Source::local) {
@@ -820,7 +846,6 @@ namespace july {
             }
             sources.push_back({entry.source, entry.instance});
         }
-        const NormalizedTarget norm(target);
         auto fetch_for_source = [&](SourceKey sk) -> Task<std::vector<LyricCandidate>> {
             std::vector<LyricCandidate> found;
             Provider &provider = env.provider(sk.source, sk.instance);
@@ -828,15 +853,15 @@ namespace july {
             if (sk.source == target.source && sk.instance == target.instance && !target.id.empty()) {
                 to_try.push_back(target);
             }
-            if (!query.empty() && provider.capabilities.supports_search(SearchKind::tracks)) {
-                if (auto res = co_await provider.search(query, SearchKind::tracks, 0, 6); res && !res->tracks.empty()) {
+            if (!search.query.empty() && provider.capabilities.supports_search(SearchKind::tracks)) {
+                if (auto res = co_await provider.search(search.query, SearchKind::tracks, 0, 6); res && !res->tracks.empty()) {
                     std::vector<std::pair<int, size_t>> ranked;
                     MatchScratch sc;
                     for (size_t i = 0; i < res->tracks.size(); ++i) {
                         if (same(res->tracks[i], target)) {
                             continue;
                         }
-                        if (const auto m = score_against(norm, res->tracks[i], sc); m.acceptable && m.score >= 55 && m.duration_diff <= 8) {
+                        if (const auto m = search.score(res->tracks[i], sc); m.acceptable && m.score >= 55 && m.duration_diff <= 8) {
                             ranked.emplace_back(m.score, i);
                         }
                     }

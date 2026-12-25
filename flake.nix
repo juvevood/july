@@ -24,6 +24,10 @@
       packages = forAllSystems (system:
         let
           pkgs = import nixpkgs { inherit system; };
+          ffmpegSource = pkgs.fetchurl {
+            url = "https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz";
+            sha256 = "7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3";
+          };
           glaze = pkgs.fetchFromGitHub {
             owner = "stephenberry";
             repo = "glaze";
@@ -72,8 +76,6 @@
               freetype
               giflib
               harfbuzz
-              fdk_aac
-              ffmpeg
               libffi
               libjpeg
               libogg
@@ -98,6 +100,7 @@
             cmakeBuildType = "Release";
             cmakeFlags = [
               "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
+              "-DJULY_FFMPEG_ARCHIVE=${ffmpegSource}"
               "-DFETCHCONTENT_SOURCE_DIR_GLAZE=${glaze}"
               "-DFETCHCONTENT_SOURCE_DIR_NANOSVG=${nanosvg}"
               "-DFETCHCONTENT_SOURCE_DIR_NEXUS=${nexus}"

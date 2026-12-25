@@ -1011,12 +1011,45 @@ namespace july {
             }
             y += daily_h;
         }
-        const Listing &res = lib.recommended;
+        auto &res = lib.recommended;
         const auto recommendation_title = active_key.source == Source::bilibili ? "Recommended music" : "Recommended playlists";
-        section_heading(ui, body.x, y, body.w, july::tr(recommendation_title), res.cards.empty() ? SmallText<24>{} : int_text(res.cards.size()));
+        const Rect refresh{body.right() - 30, y, 30, 30};
+        if (res.loading) {
+            ui.spinner(ui::center(refresh, 16, 16), t.text_dim, 2);
+        } else if (ui.icon_button(ui.id("recommend-refresh"), refresh, "refresh-cw", 16, false, july::tr("Refresh"))) {
+            spawn(library_.load_recommended(active_key));
+        }
+        section_heading(ui, body.x, y, body.w - 38, july::tr(recommendation_title), res.cards.empty() ? SmallText<24>{} : int_text(res.cards.size()));
         y += 42.f;
         if (!page_status(ui, {body.x, y, body.w, std::max(120.f, r.bottom() - y)}, res.loading && res.cards.empty(), res.error, false, Placeholder::cards)) {
             const Rect rec_r{body.x, y, body.w, 0.f};
+            if (active_key.source == Source::bilibili && !res.loading && rec_.counts_loading < 3) {
+                const float step = g.ch + CardGrid::gap;
+                const size_t first = std::max(0, static_cast<int>((clip.y - y) / step)) * g.cols;
+                const size_t end = std::max(0, static_cast<int>(std::ceil((clip.bottom() - y) / step))) * g.cols;
+                for (size_t i = first; i < std::min(end, res.cards.size()) && rec_.counts_loading < 3; ++i) {
+                    auto &card = res.cards[i];
+                    if (card.count != 0) {
+                        continue;
+                    }
+                    card.count = -1; // Attempt each visible video once per refresh.
+                    ++rec_.counts_loading;
+                    spawn([](Pages *self, std::weak_ptr<LoopGate> gate, SourceKey key, size_t index, std::string id, double since) -> Task<void> {
+                        auto album = co_await self->env_.provider(key).album(id);
+                        if (gate.expired()) {
+                            co_return;
+                        }
+                        --self->rec_.counts_loading;
+                        auto &list = self->library_.shelf(key).recommended;
+                        if (album && list.since == since && index < list.cards.size() && list.cards[index].id == id) {
+                            auto &item = list.cards[index];
+                            item.count = static_cast<int>(album->tracks.size());
+                            item.count_kind = Card::Count::songs;
+                        }
+                        self->env_.redraw();
+                    }(this, cache_gate_, active_key, i, card.id, res.since));
+                }
+            }
             bool play = false;
             if (int i = card_grid(ui, rec_r, ui.id("rec-cards"), res.cards, false, std::max(browser_.entered + 0.06, res.since), &play); i >= 0) {
                 open_grid_card(ui, rec_r, ui.id("rec-cards"), res.cards, i, false, play);

@@ -10,13 +10,11 @@ RUN pacman -Syu --noconfirm --needed \
       doctest \
       flac \
       fontconfig \
-      ffmpeg \
       freetype2 \
       giflib \
       git \
       github-cli \
       harfbuzz \
-      libfdk-aac \
       libjpeg-turbo \
       libogg \
       libpipewire \

@@ -2635,3 +2635,30 @@ TEST_CASE("Store v2 lyric preferences persist per-track timing offsets and custo
     blocked.entitlement = Entitlement::free;
     CHECK(score_match(target, blocked).acceptable);
 }
+
+TEST_CASE("Bilibili lyric fallback and manual candidates search by song without the uploader") {
+    Loop loop;
+    net::Http http;
+    Config config;
+    test::Service qq;
+    qq.on_search = [](std::string query, SearchKind, int, int) -> Task<Result<Batch>> {
+        if (query != "夜航星") {
+            co_return Batch{};
+        }
+        co_return Batch{.tracks = {{.id = "far", .title = "夜航星", .artist = "甲", .duration = 280, .source = Source::qq},
+                                   {.id = "near", .title = "夜航星", .artist = "乙", .duration = 241, .source = Source::qq}}};
+    };
+    qq.on_lyrics = [](Track track) -> Task<Result<std::vector<LyricLine>>> {
+        co_return parse_lyrics(std::format("[00:10.00]{}", track.id));
+    };
+    ProviderRegistry reg;
+    reg.add(Source::qq, qq);
+    Env env{.loop = loop, .http = http, .providers = std::move(reg), .config = config};
+    Track video{.title = "【音乐】《夜航星》高清版", .artist = "某UP主", .duration = 240, .source = Source::bilibili};
+    auto found = test::run(loop, find_fallback_lyrics(env, video, false));
+    REQUIRE(found);
+    CHECK(found->track.id == "near");
+    const auto candidates = test::run(loop, find_lyric_candidates(env, video));
+    REQUIRE(candidates.size() == 1);
+    CHECK(candidates.front().track.id == "near");
+}

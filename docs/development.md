@@ -4,18 +4,18 @@
 
 ## 环境与依赖
 
-本项目面向 Linux 桌面环境，运行需提供 Wayland 会话、Vulkan 驱动与 PipeWire 服务。所有运行时库、Vulkan 头文件、Wayland 协议定义与测试框架均直接使用宿主系统包；仅少数版本敏感的纯头文件库 (`glaze`、`nanosvg`、`nexus`) 固定于 [cmake/Deps.cmake](../cmake/Deps.cmake) 并缓存到 `.cache/deps`。
+本项目面向 Linux 桌面环境，运行需提供 Wayland 会话、Vulkan 驱动与 PipeWire 服务。[精简版 FFmpeg](ffmpeg.md) 随项目构建和安装。其余运行时库使用宿主系统包。纯头文件库 (`glaze`、`nanosvg`、`nexus`) 的版本固定于 [cmake/Deps.cmake](../cmake/Deps.cmake)。
 
 | 分类 | 依赖项 |
 |---|---|
-| **构建工具与协议 / 头文件** | 支持 C++26 的 GCC 16、CMake 4.0+、Ninja、`shaderc` (`glslc`)、`vulkan-headers`、`wayland-protocols`、`doctest` (测试用) |
-| **系统运行时库** | `curl`、`ffmpeg`、`flac`、`fontconfig`、`freetype2`、`giflib`、`harfbuzz`、`libfdk-aac`、`libjpeg-turbo`、`libogg`、`libpipewire`、`libpng`、`libvorbis`、`libwebp`、`libxkbcommon`、`mpg123`、`openssl`、`opus`、`qrencode`、`sqlite`、`systemd-libs`、`taglib`、`vulkan-icd-loader`、`wayland`、`zlib` |
+| **构建工具与协议 / 头文件** | 支持 C++26 的 GCC 16、CMake 4.0+、Ninja、GNU Make、`shaderc` (`glslc`)、`vulkan-headers`、`wayland-protocols`、`doctest` (测试用) |
+| **系统运行时库** | `curl`、`flac`、`fontconfig`、`freetype2`、`giflib`、`harfbuzz`、`libjpeg-turbo`、`libogg`、`libpipewire`、`libpng`、`libvorbis`、`libwebp`、`libxkbcommon`、`mpg123`、`openssl`、`opus`、`qrencode`、`sqlite`、`systemd-libs`、`taglib`、`vulkan-icd-loader`、`wayland`、`zlib` |
 
 在 Arch Linux 上可一次性安装所需构建与运行时依赖:
 
 ```sh
 sudo pacman -S --needed base-devel cmake ninja shaderc vulkan-headers wayland-protocols doctest \
-  curl ffmpeg flac fontconfig freetype2 giflib harfbuzz libfdk-aac libjpeg-turbo libogg libpipewire \
+  curl flac fontconfig freetype2 giflib harfbuzz libjpeg-turbo libogg libpipewire \
   libpng libvorbis libwebp libxkbcommon mpg123 openssl opus qrencode sqlite systemd-libs \
   taglib vulkan-icd-loader wayland zlib
 ```

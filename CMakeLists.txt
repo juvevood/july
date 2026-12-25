@@ -24,6 +24,7 @@ include(CTest)
 option(JULY_TEST_GRAPHICS "Include tests requiring Wayland and Vulkan in CTest" OFF)
 
 include(cmake/Deps.cmake)
+include(cmake/FFmpeg.cmake)
 include(cmake/WaylandProtocols.cmake)
 include(cmake/Shaders.cmake)
 
@@ -104,8 +105,10 @@ add_library(
     src/media/provider.cpp
     src/media/lyrics.cpp)
 target_include_directories(july_base PUBLIC src)
+add_dependencies(july_base july_ffmpeg)
+set_source_files_properties(src/audio/dec_mp4.cpp PROPERTIES INCLUDE_DIRECTORIES "${ffroot}/include")
 target_include_directories(july_base SYSTEM PUBLIC ${PIPEWIRE_INCLUDE_DIRS})
-target_link_libraries(july_base PUBLIC PkgConfig::MEDIA PkgConfig::FFMPEG ${PIPEWIRE_LINK_LIBRARIES} PRIVATE glaze Threads::Threads PkgConfig::SDBUS)
+target_link_libraries(july_base PUBLIC PkgConfig::MEDIA ${PIPEWIRE_LINK_LIBRARIES} PRIVATE glaze Threads::Threads PkgConfig::SDBUS ${fflibs})
 # PipeWire's pkg-config emits -fno-strict-aliasing -fno-strict-overflow for spa/pod macros; scope them to output.cpp only.
 set_source_files_properties(src/audio/output.cpp PROPERTIES COMPILE_OPTIONS "${PIPEWIRE_CFLAGS_OTHER}")
 target_compile_options(
@@ -221,7 +224,7 @@ add_shaders(july_ui shaders/ui.vert shaders/ui.frag)
 add_executable(july src/main.cpp)
 target_link_libraries(july PRIVATE july_lib)
 
-include(GNUInstallDirs)
+set_target_properties(july PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}/july")
 install(TARGETS july RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 set(july_icon_dir "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
 install(FILES assets/july.svg DESTINATION "${july_icon_dir}")

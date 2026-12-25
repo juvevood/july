@@ -55,11 +55,15 @@ jobs:
           persist-credentials: false
       - run: bash .github/ci/linux-deps.sh
       - run: CC=gcc-16 CXX=g++-16 bash packaging/linux.sh
+      - if: matrix.arch == 'x64'
+        run: cp build-linux/ffmpeg/src/ffmpeg-*.tar.xz dist/
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
           name: linux-${{ matrix.arch }}
-          path: dist/july-*-linux-${{ matrix.arch }}.tar.gz
+          path: |
+            dist/july-*-linux-${{ matrix.arch }}.tar.gz
+            dist/ffmpeg-*.tar.xz
           if-no-files-found: error
 
   publish:
@@ -84,7 +88,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag || needs.release-please.outputs.tag || github.ref_name }}
         run: |
-          files=("july-$TAG-linux-"{x64,arm64}.tar.gz)
+          files=("july-$TAG-linux-"{x64,arm64}.tar.gz ffmpeg-*.tar.xz)
           sha256sum "${files[@]}" > SHA256SUMS
           if [[ "$GITHUB_REF_TYPE" == tag ]] && ! gh release view "$TAG" >/dev/null; then
             gh release create "$TAG" --verify-tag --title "July $TAG" --generate-notes "${files[@]}" SHA256SUMS

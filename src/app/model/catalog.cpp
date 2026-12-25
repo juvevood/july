@@ -62,9 +62,16 @@ namespace july {
     Task<void> Library::load_cards(SourceKey source, Listing Shelf::*listing, Task<Result<std::vector<Card>>> request, bool prefetch) {
         Shelf &lib = shelf(source);
         const uint64_t gen = lib.account_gen;
-        (lib.*listing).loading = true;
+        auto &current = lib.*listing;
+        current.loading = true;
         auto result = co_await std::move(request);
         if (gen != lib.account_gen) {
+            co_return;
+        }
+        if (!result && !current.cards.empty()) {
+            current.loading = false;
+            env_.notify(std::format("{}: {}", july::tr("Could not load this"), july::tr(result.error())), "triangle-alert", true);
+            env_.redraw();
             co_return;
         }
         Listing fresh;
@@ -72,7 +79,7 @@ namespace july {
             return Batch{.cards = std::move(cards)};
         }),
                 prefetch);
-        lib.*listing = std::move(fresh);
+        current = std::move(fresh);
         env_.redraw();
     }
 
