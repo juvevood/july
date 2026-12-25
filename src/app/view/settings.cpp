@@ -314,7 +314,7 @@ namespace july {
         Kind kind;
         std::string_view row_id, title, hint, key, fallback, sample;
         std::string text::FontSpec::*member;
-        std::inplace_vector<std::string_view, 4> filters;
+        std::inplace_vector<const char *, 4> filters;
     };
 
     void SettingsPage::open_font_picker(ui::Ui &ui, const FontSlot &spec) {
@@ -819,8 +819,8 @@ namespace july {
             rail_ = false;
         }
 
-        const std::array<std::string_view, 5> tab_labels{july::tr(categories[0].title), july::tr(categories[1].title), july::tr(categories[2].title),
-                                                         july::tr(categories[3].title), july::tr(categories[4].title)};
+        const std::array<std::string_view, 5> tab_labels{july::tr(categories[0].title), july::tr(categories[1].title), july::tr(categories[2].title), july::tr(categories[3].title),
+                                                         july::tr(categories[4].title)};
 
         auto select_tab = [&](int next) {
             if (next == tab_) {
@@ -1093,7 +1093,7 @@ namespace july {
             }
         }
 
-        static const std::array<FontSlot, 4> font_slot_specs{{
+        static constexpr std::array<FontSlot, 4> font_slot_specs{{
             {FontSlot::Kind::latin,
              "font-latin",
              "Latin font",
@@ -1250,8 +1250,7 @@ namespace july {
                           env_.config.playback.lyric_fallback, "playback", "lyric_fallback", false, false);
         const bool has_dislikes = browser_.supports(Page::dislikes, browser_.active(), browser_.active_key().instance);
         rows.bool_setting("normalize", july::tr("Volume normalization"), july::tr("Even out loudness between songs"), norm_now, "playback", "normalize", false, !has_dislikes);
-        if (has_dislikes &&
-            rows.button("open-dislikes", july::tr("Disliked"), july::tr("Manage what you hear in recommendations"), july::tr("Open"), "thumbs-down", false, true)) {
+        if (has_dislikes && rows.button("open-dislikes", july::tr("Disliked"), july::tr("Manage what you hear in recommendations"), july::tr("Open"), "thumbs-down", false, true)) {
             browser_.open(Page::dislikes);
         }
     }
@@ -1747,8 +1746,8 @@ namespace july {
         }
         bool add_subsonic = false;
         if (accounts_.on_upsert_subsonic) {
-            add_subsonic = rows.button("add-subsonic", july::tr("Self-hosted server"), july::tr("Connect Navidrome, Gonic, or another OpenSubsonic server"),
-                                       july::tr("Add server"), "plus", true, true);
+            add_subsonic = rows.button("add-subsonic", july::tr("Self-hosted server"), july::tr("Connect Navidrome, Gonic, or another OpenSubsonic server"), july::tr("Add server"),
+                                       "plus", true, true);
         }
         if (remove_subsonic) {
             auto [inst, name] = std::move(*remove_subsonic);
@@ -1802,8 +1801,8 @@ namespace july {
         }
         rows.bool_setting("close-to-background", july::tr("Close to background"), july::tr("Keep playing in the background when the window closes"),
                           env_.config.interface.close_to_background, "interface", "close_to_background", false, false);
-        rows.bool_setting("check-updates", july::tr("Automatic update checks"), july::tr("Check GitHub Releases for new versions on startup"),
-                          env_.config.interface.check_updates, "interface", "check_updates", false, true);
+        rows.bool_setting("check-updates", july::tr("Automatic update checks"), july::tr("Check GitHub Releases for new versions on startup"), env_.config.interface.check_updates,
+                          "interface", "check_updates", false, true);
 
         const auto audio_bytes = format_bytes(audio_cache_bytes_);
         const auto image_bytes = format_bytes(images_.bytes() + images_.disk_bytes());
