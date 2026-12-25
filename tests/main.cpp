@@ -10,7 +10,7 @@
 
 int main(int argc, char **argv) {
     // Isolate all test binaries from the user's live XDG config, cache, and state directories,
-    // even when invoked directly outside ctest or test_gfx.sh.
+    // even when invoked directly outside CTest.
     std::string pattern = (std::filesystem::temp_directory_path() / "july-tests-XXXXXX").string();
     if (!::mkdtemp(pattern.data())) {
         std::println(stderr, "Could not create the temporary test directory");

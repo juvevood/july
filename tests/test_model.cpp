@@ -18,6 +18,8 @@
 #include "app/model/fetch.hpp"
 #include "app/model/library.hpp"
 #include "app/model/local_playlists.hpp"
+#include "app/model/lyric_align.hpp"
+#include "app/model/lyric_services.hpp"
 #include "app/model/matcher.hpp"
 #include "app/model/pins.hpp"
 #include "app/model/playback.hpp"
@@ -2634,4 +2636,92 @@ TEST_CASE("Store v2 lyric preferences persist per-track timing offsets and custo
     CHECK_FALSE(score_match(target, blocked).acceptable);
     blocked.entitlement = Entitlement::free;
     CHECK(score_match(target, blocked).acceptable);
+}
+
+TEST_CASE("Bilibili lyric fallback and manual candidates search by song without the uploader") {
+    Loop loop;
+    net::Http http;
+    Config config;
+    test::Service qq;
+    qq.on_search = [](std::string query, SearchKind, int, int) -> Task<Result<Batch>> {
+        if (query != "夜航星") {
+            co_return Batch{};
+        }
+        co_return Batch{.tracks = {{.id = "far", .title = "夜航星", .artist = "甲", .duration = 280, .source = Source::qq},
+                                   {.id = "near", .title = "夜航星", .artist = "乙", .duration = 241, .source = Source::qq}}};
+    };
+    qq.on_lyrics = [](Track track) -> Task<Result<std::vector<LyricLine>>> {
+        co_return parse_lyrics(std::format("[00:10.00]{}", track.id));
+    };
+    ProviderRegistry reg;
+    reg.add(Source::qq, qq);
+    Env env{.loop = loop, .http = http, .providers = std::move(reg), .config = config};
+    Track video{.title = "【音乐】《夜航星》高清版", .artist = "某UP主", .duration = 240, .source = Source::bilibili};
+    auto found = test::run(loop, find_fallback_lyrics(env, video, false));
+    REQUIRE(found);
+    CHECK(found->track.id == "near");
+    const auto candidates = test::run(loop, find_lyric_candidates(env, video));
+    REQUIRE(candidates.size() == 1);
+    CHECK(candidates.front().track.id == "near");
+}
+
+TEST_CASE("AMLL and LRCLIB candidates preserve word spans and translations") {
+    test::Server server([](std::string_view request) {
+        if (request.starts_with("POST /api/search-lyrics")) {
+            return test::ok(R"([{"titles":["Demo"],"artists":["A"],"file":"sample.ttml"}])");
+        }
+        if (request.starts_with("GET /raw-lyrics/sample.ttml")) {
+            return test::ok(
+                R"(<tt><body><p begin="1s"><span begin="00:01.000" end="1450ms">甲</span><span begin="1.45s" end="2s">乙</span><span ttm:role="x-translation">Example</span></p></body></tt>)");
+        }
+        return test::ok(R"([{"trackName":"Demo","artistName":"A","duration":10,"syncedLyrics":"[00:01.00]example"}])");
+    });
+    Loop loop;
+    net::Http http;
+    Config config;
+    const auto base = server.url();
+    Env env{.loop = loop, .http = http, .providers = {}, .config = config, .amll_url = base, .lrclib_url = base};
+    Track track{.id = "demo", .title = "Demo", .artist = "A", .duration = 10};
+    auto found = test::run(loop, find_fallback_lyrics(env, track, true));
+    REQUIRE(found);
+    REQUIRE(found->lines.size() == 1);
+    const auto &line = found->lines.front();
+    CHECK(line.text == "甲乙");
+    CHECK(line.translation == "Example");
+    REQUIRE(line.words.size() == 2);
+    CHECK(line.words.back().from == 3);
+    CHECK(line.words.back().start_ms == 1450);
+    const auto candidates = test::run(loop, find_lyric_candidates(env, track));
+    REQUIRE(candidates.size() == 2);
+    CHECK(candidates.front().service == "AMLL");
+    track.duration = 200;
+    CHECK_FALSE(test::run(loop, find_fallback_lyrics(env, track, true)));
+}
+
+TEST_CASE("Lyric alignment follows audio attacks and leaves silence untimed") {
+    struct Signal : audio::Decoder {
+        size_t pos = 0, onset = 0;
+        size_t read(float *out, size_t frames) override {
+            frames = std::min(frames, 32000 - pos);
+            for (size_t i = 0; i < frames; ++i, ++pos) {
+                const bool active = pos < 3200 || (pos >= onset && pos < 15200);
+                out[i] = active ? (pos % 16 < 8 ? 0.5f : -0.5f) : 0;
+            }
+            return frames;
+        }
+        bool seek(uint64_t) override {
+            return false;
+        }
+    };
+    for (const unsigned ms : {370u, 630u}) {
+        Signal signal;
+        signal.format = {.rate = 16000, .channels = 1};
+        signal.onset = ms * 16;
+        std::array lines{LyricLine{0, "甲，乙"}, LyricLine{1, "silent"}};
+        REQUIRE(align_lyrics(signal, lines));
+        REQUIRE(lines.front().words.size() == 2);
+        CHECK(lines.front().words[1].start_ms == doctest::Approx(ms).epsilon(0.03));
+        CHECK(lines.front().words[1].from == 6);
+        CHECK(lines.back().words.empty());
+    }
 }

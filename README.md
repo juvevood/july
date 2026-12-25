@@ -164,7 +164,7 @@ sudo cmake --install build-release --prefix /usr/local
 - [平台接口与账号连接](docs/integrations.md) — 在线平台与 OpenSubsonic 能力矩阵、汽水签名服务契约与歌单读写一致性约定
 - [QQ 音乐接口规范](docs/qqmusic-api.md) — 请求结构、认证流程、资源标识与签名编码说明
 - [资源与调度](docs/performance.md) — 缓存预算、图片工作池、线程内存布局、CENC 解码与性能测量方法
-- [FFmpeg 与 LGPL 分发](docs/ffmpeg.md) — 分片 MP4 解封装依赖、共享库 ABI 与 LGPL-only 打包说明
+- [FFmpeg 与 LGPL 分发](docs/ffmpeg.md) — 精简版 FFmpeg 的 AAC 解码、分片 MP4 解封装与打包说明
 - [默认配置模板](assets/default-config.toml) — 全量配置项与默认值参考
 - [测试数据说明](tests/data/README.md) — 音频 / 图像 / 加密测试夹具的生成方式与校验目标
 

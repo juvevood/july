@@ -638,7 +638,8 @@ namespace july {
         }
         const size_t lists = nav.size();
         const auto &local_lists = local_playlists_.cards();
-        const bool show_online_lists = browser_.active() != Source::local;
+        const bool favorites = browser_.active() == Source::bilibili;
+        const bool show_online_lists = browser_.active() != Source::local && (!favorites || signed_in());
         const auto &playlists = shelf().playlists;
         const size_t online_start = lists + local_lists.size();
         const auto &route = browser_.route();
@@ -854,7 +855,7 @@ namespace july {
             }
         }
         if (show_online_lists) {
-            heading_at(y_online, !playlists.empty(), july::tr("Playlists"));
+            heading_at(y_online, !playlists.empty(), favorites ? july::tr("My favorites") : july::tr("Playlists"));
             if (can_create && action_a > 0.01f) {
                 Fade fade(p, action_a);
                 ui::Enabled reachable(ui, action_a > 0.5f, 1.f);
@@ -889,7 +890,8 @@ namespace july {
             }
             ui.pop_id();
             if (playlists.empty() && labels > 0.01f) {
-                ui.label({r.x + 18, r.y + y_online - off, r.w - 36, 20}, signed_in() ? july::tr("No playlists yet") : july::tr("Sign in to see your playlists"),
+                const auto empty = favorites ? july::tr("No favorites yet") : july::tr("No playlists yet");
+                ui.label({r.x + 18, r.y + y_online - off, r.w - 36, 20}, signed_in() ? empty : july::tr("Sign in to see your playlists"),
                          t.style(type::caption, t.faint().with_alpha(labels)));
             }
         }

@@ -1258,7 +1258,7 @@ TEST_CASE("wayland window toggles xdg_toplevel fullscreen state and drops CSD sh
     g.renderer.destroy_target(target);
 }
 
-TEST_CASE("overlay layer surface for tray popup maps and presents under kwin_wayland") {
+TEST_CASE("overlay layer surface for tray popup maps and presents") {
     gfx::select_driver(GpuChoice::integrated);
     Graphics g;
     REQUIRE(g.display.layer_shell != nullptr);

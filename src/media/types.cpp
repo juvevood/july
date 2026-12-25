@@ -193,10 +193,13 @@ namespace july {
                 if (card.kind == CardKind::artist && !card.id.empty()) {
                     return "https://space.bilibili.com/" + card.id;
                 }
-                if (card.kind == CardKind::playlist && card.id.starts_with("season:")) {
+                if (card.kind == CardKind::playlist && (card.id.starts_with("season:") || card.id.starts_with("folder:"))) {
                     const auto rest = std::string_view(card.id).substr(7);
                     const auto colon = rest.find(':');
                     if (colon != rest.npos && colon > 0 && colon + 1 < rest.size()) {
+                        if (card.id.starts_with("folder:")) {
+                            return std::format("https://space.bilibili.com/{}/favlist?fid={}", rest.substr(0, colon), rest.substr(colon + 1));
+                        }
                         return std::format("https://space.bilibili.com/{}/lists/{}?type=season", rest.substr(0, colon), rest.substr(colon + 1));
                     }
                 }
@@ -539,6 +542,9 @@ namespace july {
                     return c >= '0' && c <= '9';
                 })) {
                 return std::nullopt;
+            }
+            if (const auto fid = query_param(query, "fid"); lpath.ends_with("/favlist") && !fid.empty() && valid_token(fid)) {
+                return ShareLink{Source::bilibili, Kind::playlist, std::format("folder:{}:{}", mid, fid)};
             }
             if (auto seg = segment_after(path, "/lists/"); !seg.empty() && valid_token(seg)) {
                 return ShareLink{Source::bilibili, Kind::playlist, std::format("season:{}:{}", mid, seg)};

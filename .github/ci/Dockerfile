@@ -8,15 +8,14 @@ RUN pacman -Syu --noconfirm --needed \
       curl \
       dbus \
       doctest \
+      expat \
       flac \
       fontconfig \
-      ffmpeg \
       freetype2 \
       giflib \
       git \
       github-cli \
       harfbuzz \
-      libfdk-aac \
       libjpeg-turbo \
       libogg \
       libpipewire \

@@ -3,7 +3,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "app/state.hpp"
@@ -41,7 +40,7 @@ namespace july {
         float immersive() const {
             return fs_k_;
         }
-        // Secondary lyric tracks (none / translation / romanization / both).
+        // Optional romanization.
         LyricAux aux() const {
             return aux_;
         }
@@ -53,6 +52,7 @@ namespace july {
         // Picks one of the secondary lyric tracks the current lyrics carry, from a menu over anchor.
         void aux_menu(ui::Ui &ui, ui::Rect anchor);
         void save(SavedStateView &to) const;
+        ui::Rect transport_rect(ui::Rect bar, float up) const;
 
         // page: the space the stage has for its cover and lyrics, eased in place while the window enters or leaves
         // fullscreen so the layout grows with it instead of jumping. Returns how far its wide layout is in, 0..1: a
@@ -74,7 +74,7 @@ namespace july {
 
     private:
         struct Block {
-            uint32_t main_end, roma_end, end; // successive ends in wrapped_
+            uint32_t main_end, end; // successive ends in wrapped_
             float y = 0, h = 0;
         };
         // Adjacent lines share one spring until a ripple or a pause separates them.
@@ -92,6 +92,7 @@ namespace july {
             bool operator==(const ScrollTarget &) const = default;
         };
 
+        void lyric_actions(ui::Ui &ui, std::vector<ui::MenuItem> &items);
         struct LyricCard;
         enum class FullscreenOrigin {
             none,
@@ -104,7 +105,6 @@ namespace july {
         void update_chrome(ui::Ui &ui, ui::Rect strip, float up);
         void show_audio_info(ui::Ui &ui);
         void show_lyric_card(ui::Ui &ui);
-        void export_lyric_card(std::shared_ptr<LyricCard> card, bool copy, uint32_t serial);
 
         struct BackdropKey {
             uint32_t w = 0, h = 0;
@@ -118,7 +118,6 @@ namespace july {
             bool operator==(const BackdropKey &) const = default;
         };
 
-        std::shared_ptr<int> life_ = std::make_shared<int>(0);
         gfx::TextureId backdrop_tex_ = 0;
         bool backdrop_has_tex_ = false, backdrop_valid_ = false;
         uint32_t backdrop_w_ = 0, backdrop_h_ = 0;
@@ -131,10 +130,9 @@ namespace july {
         double drift_ = 0, drift_at_ = 0; // the immersive backdrop's slow drift: seconds played, and when last advanced
         double last_activity_ = -10.0;
         float last_px_ = -1.f, last_py_ = -1.f;
-        bool selecting_ = false, need_scroll_freeze_ = false, exporting_ = false;
+        bool selecting_ = false, need_scroll_freeze_ = false;
         std::inplace_vector<size_t, 10> selected_;
-        uint64_t selection_revision_ = 0;
-        LyricAux aux_ = LyricAux::translation;
+        LyricAux aux_ = LyricAux::none;
         float cover_px_ = 64;
         uint32_t warmed_px_ = 0;
         std::string audio_label_;
@@ -142,7 +140,7 @@ namespace july {
         std::vector<ScrollRun> scrolls_;
         std::vector<std::string_view> wrapped_; // all display lines, borrowing from the current lyrics
         float layout_w_ = 0, layout_size_ = 0;
-        float layout_roma_k_ = -1.f, layout_trans_k_ = -1.f;
+        float layout_roma_k_ = -1.f;
         bool layout_dirty_ = false;
         uint64_t layout_serial_ = 0; // the lyrics the layout was made from
         ScrollTarget last_target_{};
@@ -152,7 +150,6 @@ namespace july {
         int focus_ = 0; // what the view centres on: 2i is line i, 2i - 1 the pause before it
         bool ripple_ = false;
         double switched_ = -10, manual_until_ = 0, last_frame_ = 0;
-        std::jthread export_thread_; // declared last so destruction joins before other members tear down
     };
 
 } // namespace july

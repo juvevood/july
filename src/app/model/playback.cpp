@@ -1,5 +1,7 @@
 #include "app/model/playback.hpp"
 #include "app/model/library.hpp"
+#include "app/model/lyric_services.hpp"
+#include "app/model/lyric_align.hpp"
 #include "app/model/matcher.hpp"
 #include "app/model/pins.hpp"
 
@@ -60,6 +62,9 @@ namespace july {
     }
 
     Playback::~Playback() {
+        env_.loop.cancel(alignment_timer_);
+        alignment_token_.reset();
+        alignment_worker_.request_stop();
         env_.loop.cancel(prefetch_timer_);
         env_.loop.cancel(sleep_timer_);
         env_.loop.cancel(std::exchange(lyrics_reveal_timer_, 0));
@@ -195,6 +200,9 @@ namespace july {
 
     void Playback::config_changed(const Config::Playback *previous) {
         const auto &pb = env_.config.playback;
+        if (previous && previous->lyric_align != pb.lyric_align) {
+            schedule_alignment();
+        }
         if (!silent_ && (!previous || pb.cache_size != previous->cache_size)) {
             audio::Spool::set_cache_limit(static_cast<uint64_t>(std::max(0, pb.cache_size)) << 20);
         }
@@ -932,37 +940,20 @@ namespace july {
         env_.redraw();
     }
 
-    void Playback::apply_lyric_candidate(const Track &candidate, std::vector<LyricLine> lines) {
+    void Playback::apply_lyric_candidate(const Track &candidate, std::vector<LyricLine> lines, std::string_view service) {
         const Track *cur = current();
         if (!cur) {
             return;
         }
-        if (same(candidate, *cur)) {
-            lyric_cand_source_.clear();
-            lyric_cand_track_.clear();
-            if (env_.store) {
-                env_.store->set_lyric_candidate(*cur, {}, {});
-            }
-            if (!lines.empty()) {
-                env_.loop.cancel(std::exchange(lyrics_reveal_timer_, 0));
-                lyrics_task_ = {};
-                lyrics_id_ = key(*cur);
-                has_translation_ = july::has_translation(lines);
-                has_romanization_ = july::has_romanization(lines);
-                lyrics_ = std::move(lines);
-                lyrics_loading_ = false;
-                lyrics_since_ = env_.now();
-                ++lyrics_serial_;
-                env_.redraw();
-            } else {
-                start_lyrics(*cur);
-            }
-            return;
-        }
-        lyric_cand_source_ = source_id(candidate.source, candidate.instance);
-        lyric_cand_track_ = candidate.id;
+        const bool own = service.empty() && same(candidate, *cur);
+        lyric_cand_source_ = own ? std::string{} : service.empty() ? source_id(candidate.source, candidate.instance) : std::string(service);
+        lyric_cand_track_ = own ? std::string{} : candidate.id;
         if (env_.store) {
             env_.store->set_lyric_candidate(*cur, lyric_cand_source_, lyric_cand_track_);
+        }
+        if (lines.empty()) {
+            start_lyrics(*cur);
+            return;
         }
         env_.loop.cancel(std::exchange(lyrics_reveal_timer_, 0));
         lyrics_task_ = {};
@@ -970,9 +961,11 @@ namespace july {
         has_translation_ = july::has_translation(lines);
         has_romanization_ = july::has_romanization(lines);
         lyrics_ = std::move(lines);
+        aligned_ = false;
         lyrics_loading_ = false;
         lyrics_since_ = env_.now();
         ++lyrics_serial_;
+        schedule_alignment();
         env_.redraw();
     }
 
@@ -1156,7 +1149,56 @@ namespace july {
         start(0, automatic ? want_play_ || player_.state() == State::ended : true, delta);
     }
 
+    void Playback::schedule_alignment() {
+        env_.loop.cancel(std::exchange(alignment_timer_, 0));
+        alignment_token_.reset();
+        alignment_worker_.request_stop();
+        if (!env_.config.playback.lyric_align) {
+            if (std::exchange(aligned_, false)) {
+                for (auto &line : lyrics_) {
+                    line.words.clear();
+                }
+                ++lyrics_serial_;
+                env_.redraw();
+            }
+            return;
+        }
+        const auto spool = alignment_spool_.lock();
+        if (!spool || spool.get() != player_.spool() || spool->closed() || trial_ || lyrics_.empty() || has_word_timing(lyrics_)) {
+            return;
+        }
+        // Never make the playback download jump forward for a second reader.
+        const auto [available, size] = spool->progress();
+        if (!size || available != size) {
+            alignment_timer_ = env_.loop.after(1s, [this] {
+                alignment_timer_ = 0;
+                schedule_alignment();
+            });
+            return;
+        }
+        alignment_token_ = std::make_shared<int>();
+        alignment_worker_ = std::jthread([this, &loop = env_.loop, token = std::weak_ptr(alignment_token_), spool, key = alignment_key_, serial = lyrics_serial_,
+                                          lines = lyrics_](std::stop_token stop) mutable {
+            auto decoder = audio::open_decoder(*spool, key);
+            if (decoder && align_lyrics(**decoder, lines, stop)) {
+                loop.post([this, token, serial, lines = std::move(lines)]() mutable {
+                    if (token.expired() || serial != lyrics_serial_) {
+                        return;
+                    }
+                    lyrics_ = std::move(lines);
+                    aligned_ = true;
+                    ++lyrics_serial_;
+                    env_.redraw();
+                });
+            }
+        });
+    }
+
     void Playback::drop_lyrics() {
+        env_.loop.cancel(std::exchange(alignment_timer_, 0));
+        alignment_token_.reset();
+        alignment_worker_.request_stop();
+        aligned_ = false;
         env_.loop.cancel(std::exchange(lyrics_reveal_timer_, 0));
         lyrics_task_ = {};
         lyrics_id_ = current() ? key(*current()) : std::string();
@@ -1299,7 +1341,12 @@ namespace july {
         last_pos_ = at;
         apply_gain();
         listen_started_ = local_listen_started_ = player_.played_seconds();
+        alignment_spool_ = spool;
+        alignment_key_ = s.decrypt_key;
         player_.open(std::move(spool), want_play_, s.decrypt_key);
+        if (!lyrics_.empty()) {
+            schedule_alignment();
+        }
         if (at > 0) {
             seek_file(at);
         }
@@ -1345,6 +1392,8 @@ namespace july {
         last_pos_ = resume_at_ = 0;
         pending_song_seek_.reset();
         Stream s = std::move(prefetch_.stream);
+        alignment_spool_ = prefetch_.spool;
+        alignment_key_ = s.decrypt_key;
         prefetch_ = {};
         clip_start_ = s.trial_start;
         trial_ = s.trial;
@@ -1474,6 +1523,7 @@ namespace july {
             has_translation_ = july::has_translation(lines);
             has_romanization_ = july::has_romanization(lines);
             lyrics_ = std::move(lines);
+            aligned_ = false;
             lyrics_loading_ = false;
             if (reset_since) {
                 lyrics_since_ = env_.now();
@@ -1482,7 +1532,18 @@ namespace july {
             env_.redraw();
         };
         if (!lyric_cand_source_.empty() && !lyric_cand_track_.empty()) {
-            if (Provider *cand_prov = env_.providers.find(lyric_cand_source_)) {
+            if (lyric_cand_source_ == "AMLL" || lyric_cand_source_ == "LRCLIB") {
+                const auto service = lyric_cand_source_ == "AMLL" ? "AMLL" : "LRCLIB";
+                auto item = co_await service_lyrics(env_, t, service, lyric_cand_track_);
+                if (request != lyrics_serial_) {
+                    co_return;
+                }
+                if (!item.lines.empty()) {
+                    publish(std::move(item.lines));
+                    schedule_alignment();
+                    co_return;
+                }
+            } else if (Provider *cand_prov = env_.providers.find(lyric_cand_source_)) {
                 Track cand = t;
                 if (const auto sk = parse_source_key(lyric_cand_source_)) {
                     cand.source = sk->source;
@@ -1497,6 +1558,7 @@ namespace july {
                 }
                 if (cr && !cr->empty()) {
                     publish(std::move(*cr));
+                    schedule_alignment();
                     co_return;
                 }
             }
@@ -1530,14 +1592,16 @@ namespace july {
                     merge_lyric_aux(fb->lines, original);
                 }
                 publish(std::move(fb->lines), !revealed);
+                schedule_alignment();
                 co_return;
             }
             if (!revealed) {
                 publish(std::move(primary));
             }
-            co_return;
+        } else {
+            publish(std::move(primary));
         }
-        publish(std::move(primary));
+        schedule_alignment();
     }
 
     void Playback::record_recent(const Track &track) {

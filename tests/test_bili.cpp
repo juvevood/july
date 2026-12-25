@@ -170,3 +170,115 @@ TEST_CASE("Bilibili multi-page videos expose each page as a track in one album")
     CHECK(tracks->back().duration == 180);
     CHECK(tracks->back().artist_id == "42");
 }
+
+TEST_CASE("Bilibili favorites follow the account and paginate past unavailable videos") {
+    test::Server server([](std::string_view request) {
+        if (request.starts_with("GET /x/v3/fav/folder/created/list-all?up_mid=728 ")) {
+            return test::ok(R"({"code":0,"data":{"list":[{"id":89,"title":"Live","media_count":2}]}})");
+        }
+        if (request.starts_with("GET /x/v3/fav/resource/list?media_id=89&pn=1&")) {
+            return test::ok(R"({"code":0,"data":{"medias":[{"type":2,"attr":9,"bvid":"BV111"}],"has_more":true}})");
+        }
+        if (request.starts_with("GET /x/v3/fav/resource/list?media_id=89&pn=2&")) {
+            return test::ok(R"({"code":0,"data":{"medias":[{"type":2,"bvid":"BV222","page":3,"upper":{"name":"DJ"}}],"has_more":false}})");
+        }
+        return test::ok("{}");
+    });
+    Loop loop;
+    net::Http http;
+    bili::Bilibili provider(loop, http, server.url());
+    provider.session()["mid"] = "728";
+    auto lists = test::run(loop, provider.user_playlists("728"));
+    REQUIRE(lists);
+    REQUIRE(lists->second.size() == 1);
+    const auto &folder = lists->second.front();
+    const auto link = parse_share_url(share_url(folder));
+    REQUIRE(link);
+    CHECK(link->id == folder.id);
+    auto tracks = test::run(loop, provider.tracks(folder));
+    REQUIRE(tracks);
+    REQUIRE(tracks->size() == 1);
+    CHECK(tracks->front().album_id == "BV222");
+    CHECK(tracks->front().artist == "DJ");
+    provider.session()["mid"] = "729";
+    CHECK_FALSE(test::run(loop, provider.tracks(folder)));
+}
+
+TEST_CASE("Bilibili music recommendations preserve order across overlapping pages") {
+    test::Server server([](std::string_view request) {
+        if (!request.starts_with("GET /x/web-interface/region/feed/rcmd?") || !request.contains("from_region=1003")) {
+            return test::ok("{}");
+        }
+        if (request.contains("display_id=1")) {
+            return test::ok(R"({"code":0,"data":{"archives":[{"bvid":"BV111","title":"First","author":{"name":"DJ"}}]}})");
+        }
+        if (request.contains("display_id=2")) {
+            return test::ok(R"({"code":0,"data":{"archives":[{"bvid":"BV111"},{"bvid":"BV222","title":"Second"}]}})");
+        }
+        return test::ok(R"({"code":62013,"data":null})");
+    });
+    Loop loop;
+    net::Http http;
+    bili::Bilibili provider(loop, http, server.url());
+    const auto cards = test::run(loop, provider.recommended_playlists());
+    REQUIRE(cards);
+    REQUIRE(cards->size() == 2);
+    CHECK(cards->front().title == "First");
+    CHECK(cards->front().subtitle == "DJ");
+    CHECK(cards->back().id == "BV222");
+}
+
+TEST_CASE("Bilibili charts use the latest period and count playable entries even if another chart fails") {
+    test::Server server([](std::string_view request) {
+        if (request.contains("/toplist/all_period?")) {
+            return test::ok(R"({"code":0,"data":{"list":{"2026":[{"ID":5,"publish_time":42}],"2025":[{"ID":9,"publish_time":10}]}}})");
+        }
+        if (request.contains("/toplist/music_list?list_id=5 ")) {
+            return test::ok(R"({"code":0,"data":{"list":[{"mv_bvid":"BV111"},{},{"creation_bvid":"BV222","creation_first_cid":77,"mv_cover":"https://i0.hdslb.com/a.jpg"}]}})");
+        }
+        return test::ok(R"({"code":-352})");
+    });
+    Loop loop;
+    net::Http http;
+    bili::Bilibili provider(loop, http, server.url());
+    const auto charts = test::run(loop, provider.toplists());
+    REQUIRE(charts);
+    REQUIRE(charts->size() == 1);
+    CHECK(charts->front().count == 2);
+    CHECK(charts->front().cover == "https://i0.hdslb.com/a.jpg");
+    const auto songs = test::run(loop, provider.tracks(charts->front()));
+    REQUIRE(songs);
+    REQUIRE(songs->size() == 2);
+    CHECK(songs->back().id == "BV222:77");
+}
+
+TEST_CASE("Bilibili lyric search isolates the song and ranks valid timed versions by duration") {
+    const auto title = bili::lyric_title("【现场】歌手《 阳光宅男 》高清版");
+    REQUIRE(title == "阳光宅男");
+    const auto results = read_json(R"json([
+        {"trackName":"阳光宅男","syncedLyrics":"[00:01.00]unknown"},
+        {"trackName":"阳光宅男","duration":231,"syncedLyrics":"[00:02.00]long"},
+        {"trackName":"阳光","duration":225,"syncedLyrics":"[00:03.00]partial"},
+        {"trackName":"其他曲目","duration":225,"syncedLyrics":"[00:03.00]unrelated"},
+        {"trackName":"阳光宅男","duration":225,"syncedLyrics":null},
+        {"trackName":"阳光宅男","duration":224.7,"syncedLyrics":"[00:04.00]close"},
+        {"trackName":"阳光宅男","duration":225.9,"syncedLyrics":"[00:05.00]later"}
+    ])json");
+    const auto lines = bili::match_lyrics(title, 225, results);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines.front().text == "close");
+    const auto wrong = read_json(R"([{"trackName":"阳光宅男","duration":330,"syncedLyrics":"[00:01.00]other"}])");
+    CHECK(bili::match_lyrics(title, 225, wrong).empty());
+    CHECK(bili::match_lyrics(title, 0, wrong).size() == 1);
+}
+
+TEST_CASE("Bilibili lyrics prefer the named performer and skip timelines beyond the video") {
+    const auto results = read_json(R"json([
+        {"trackName":"First Light","artistName":"Other","duration":180,"syncedLyrics":"[00:01.00]other"},
+        {"trackName":"First Light","artistName":"Mira","duration":180,"syncedLyrics":"[04:23.00]overflow"},
+        {"trackName":"First Light","artistName":"Mira","duration":181,"syncedLyrics":"[00:03.00]valid"}
+    ])json");
+    const auto lines = bili::match_lyrics("【4K】Mira - First Light (Official Video)｜高清", 180, results);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines.front().text == "valid");
+}

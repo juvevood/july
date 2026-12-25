@@ -1,10 +1,11 @@
-#include <fdk-aac/aacdecoder_lib.h>
 #include <openssl/evp.h>
 
 extern "C" {
+#include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/error.h>
 #include <libavutil/mem.h>
+#include <libswresample/swresample.h>
 }
 
 #include <algorithm>
@@ -354,7 +355,6 @@ namespace july::audio {
             explicit FragmentedInput(Spool &spool)
             : cursor_(spool) {}
             ~FragmentedInput() {
-                av_packet_free(&packet_);
                 if (format_) {
                     format_->pb = nullptr;
                     avformat_close_input(&format_);
@@ -405,30 +405,22 @@ namespace july::audio {
                     error_ = "fragmented MP4 has no AAC audio stream";
                     return false;
                 }
-                packet_ = av_packet_alloc();
-                if (!packet_) {
-                    error_ = "cannot allocate FFmpeg packet";
-                    return false;
-                }
                 return true;
             }
 
-            bool next(std::vector<uint8_t> &data, int64_t &pts) {
+            bool next(AVPacket *packet) {
                 for (;;) {
-                    const int result = av_read_frame(format_, packet_);
+                    const int result = av_read_frame(format_, packet);
                     if (result < 0) {
                         if (result != AVERROR_EOF) {
                             set_error(result);
                         }
                         return false;
                     }
-                    if (packet_->stream_index == stream_index_ && packet_->size > 0) {
-                        data.assign(packet_->data, packet_->data + packet_->size);
-                        pts = packet_->pts;
-                        av_packet_unref(packet_);
+                    if (packet->stream_index == stream_index_ && packet->size > 0) {
                         return true;
                     }
-                    av_packet_unref(packet_);
+                    av_packet_unref(packet);
                 }
             }
 
@@ -505,7 +497,6 @@ namespace july::audio {
             SpoolCursor cursor_;
             AVIOContext *io_ = nullptr;
             AVFormatContext *format_ = nullptr;
-            AVPacket *packet_ = nullptr;
             int stream_index_ = -1;
             std::string error_;
         };
@@ -516,9 +507,10 @@ namespace july::audio {
             : s_(s),
               t_(std::move(t)) {}
             ~Aac() override {
-                if (h_) {
-                    aacDecoder_Close(h_);
-                }
+                swr_free(&converter_);
+                av_frame_free(&frame_);
+                av_packet_free(&packet_);
+                avcodec_free_context(&decoder_);
                 EVP_CIPHER_CTX_free(cipher_);
             }
 
@@ -533,9 +525,6 @@ namespace july::audio {
                         error = fragmented_->error();
                         return false;
                     }
-                    packet_.reserve(8192);
-                } else {
-                    packet_.reserve(std::ranges::max(t_.sizes));
                 }
                 if (t_.encryption) {
                     cipher_ = EVP_CIPHER_CTX_new();
@@ -543,20 +532,11 @@ namespace july::audio {
                         return false;
                     }
                 }
-                if (!reset()) {
+                packet_ = av_packet_alloc();
+                frame_ = av_frame_alloc();
+                if (!packet_ || !frame_ || !reset() || !decode_next()) {
                     return false;
                 }
-                // The first frame tells the output rate and channels (SBR and PS change them).
-                if (!decode_next()) {
-                    return false;
-                }
-                CStreamInfo *si = aacDecoder_GetStreamInfo(h_);
-                if (!si || si->sampleRate <= 0 || si->numChannels <= 0 || si->frameSize <= 0) {
-                    return false;
-                }
-                format = {static_cast<uint32_t>(si->sampleRate), static_cast<uint32_t>(si->numChannels)};
-                frame_size_ = static_cast<size_t>(si->frameSize);
-                src_channels_ = format.channels;
                 if (fragmented_) {
                     length = fragmented_->duration(format.rate);
                 } else if (t_.timescale) {
@@ -576,13 +556,6 @@ namespace july::audio {
                         if (!decode_next()) {
                             break;
                         }
-                        const CStreamInfo *si = aacDecoder_GetStreamInfo(h_);
-                        if (!si || si->numChannels <= 0 || si->frameSize <= 0 || static_cast<uint32_t>(si->sampleRate) != format.rate) {
-                            bad_ = true;
-                            break;
-                        }
-                        frame_size_ = static_cast<size_t>(si->frameSize);
-                        src_channels_ = static_cast<size_t>(si->numChannels);
                         head_ = 0;
                     }
                     if (skip_) {
@@ -591,22 +564,7 @@ namespace july::audio {
                         continue;
                     }
                     const size_t n = std::min(frames - done, frame_size_ - head_);
-                    const size_t src_ch = src_channels_;
-                    const INT_PCM *__restrict pcm = pcm_.data() + head_ * src_ch;
-                    float *__restrict dst = out + done * ch;
-                    constexpr float scale = 1.f / 32768.f;
-                    if (src_ch == ch) {
-                        const size_t total = n * ch;
-                        for (size_t i = 0; i < total; ++i) {
-                            dst[i] = static_cast<float>(pcm[i]) * scale;
-                        }
-                    } else {
-                        for (size_t i = 0; i < n; ++i) {
-                            for (size_t c = 0; c < ch; ++c) {
-                                dst[i * ch + c] = static_cast<float>(pcm[i * src_ch + std::min(c, src_ch - 1)]) * scale;
-                            }
-                        }
-                    }
+                    std::copy_n(pcm_.data() + head_ * ch, n * ch, out + done * ch);
                     head_ += n, done += n;
                 }
                 if (done == 0 && bad_) {
@@ -639,66 +597,80 @@ namespace july::audio {
             }
 
         private:
-            // Clearing only the transport buffer would keep the previous position's overlap state.
+            // Flushing leaves the AAC noise generator advanced when seeking back to the start.
             bool reset() {
-                if (h_) {
-                    aacDecoder_Close(h_);
-                }
-                h_ = aacDecoder_Open(TT_MP4_RAW, 1);
-                UCHAR *conf = t_.asc.data();
-                UINT len = static_cast<UINT>(t_.asc.size());
-                if (!h_ || aacDecoder_ConfigRaw(h_, &conf, &len) != AAC_DEC_OK) {
+                avcodec_free_context(&decoder_);
+                const auto *aac = avcodec_find_decoder(AV_CODEC_ID_AAC);
+                decoder_ = avcodec_alloc_context3(aac);
+                if (!decoder_) {
                     return false;
                 }
-                aacDecoder_SetParam(h_, AAC_PCM_MAX_OUTPUT_CHANNELS, 2);
-                // Energy interpolation, the default concealment, delays the output by a frame.
-                aacDecoder_SetParam(h_, AAC_CONCEAL_METHOD, 1);
-                return true;
+                decoder_->extradata = static_cast<uint8_t *>(av_mallocz(t_.asc.size() + AV_INPUT_BUFFER_PADDING_SIZE));
+                if (!decoder_->extradata) {
+                    return false;
+                }
+                std::ranges::copy(t_.asc, decoder_->extradata);
+                decoder_->extradata_size = static_cast<int>(t_.asc.size());
+                return avcodec_open2(decoder_, aac, nullptr) >= 0;
             }
 
             bool decode_next() {
-                while (fragmented_ || next_ < t_.sizes.size()) {
-                    if (fragmented_) {
-                        int64_t pts = AV_NOPTS_VALUE;
-                        if (!fragmented_->next(packet_, pts)) {
-                            bad_ = !fragmented_->error().empty();
-                            return false;
-                        }
-                        if (positioning_) {
-                            const uint64_t packet_frame = fragmented_->frame_at(pts, format.rate);
-                            skip_ = static_cast<size_t>(pending_frame_ > packet_frame ? pending_frame_ - packet_frame : 0);
-                            positioning_ = false;
+                if (fragmented_) {
+                    av_packet_unref(packet_);
+                    if (!fragmented_->next(packet_)) {
+                        bad_ = !fragmented_->error().empty();
+                        return false;
+                    }
+                    if (positioning_) {
+                        const auto start = fragmented_->frame_at(packet_->pts, format.rate);
+                        skip_ = pending_frame_ > start ? pending_frame_ - start : 0;
+                        positioning_ = false;
+                    }
+                } else {
+                    if (next_ == t_.sizes.size()) {
+                        return false;
+                    }
+                    const auto size = static_cast<int>(t_.sizes[next_]);
+                    if (size > packet_->size) {
+                        if (av_grow_packet(packet_, size - packet_->size) < 0) {
+                            return bad_ = true, false;
                         }
                     } else {
-                        packet_.resize(t_.sizes[next_]);
-                        if (!reader_.read_exact(t_.offsets[next_], packet_.data(), packet_.size())) {
-                            bad_ = true;
-                            return false;
-                        }
+                        av_shrink_packet(packet_, size);
                     }
-                    if (cipher_ && !fragmented_ && !decrypt(next_)) {
-                        bad_ = true;
-                        return false;
+                    if (!reader_.read_exact(t_.offsets[next_], packet_->data, size) || (cipher_ && !decrypt(next_))) {
+                        return bad_ = true, false;
                     }
-                    if (!fragmented_) {
-                        ++next_;
-                    }
-                    UCHAR *p = packet_.data();
-                    UINT size = static_cast<UINT>(packet_.size()), valid = size;
-                    if (aacDecoder_Fill(h_, &p, &size, &valid) != AAC_DEC_OK) {
-                        bad_ = true;
-                        return false;
-                    }
-                    const AAC_DECODER_ERROR err = aacDecoder_DecodeFrame(h_, pcm_.data(), static_cast<INT>(pcm_.size()), 0);
-                    if (err == AAC_DEC_OK) {
-                        bad_ = false;
-                        return true;
-                    }
-                    if (err != AAC_DEC_NOT_ENOUGH_BITS) {
-                        bad_ = true;
-                    }
+                    ++next_;
                 }
-                return false;
+                // MP4 carries one complete AAC access unit per sample.
+                bad_ = avcodec_send_packet(decoder_, packet_) < 0 || avcodec_receive_frame(decoder_, frame_) < 0 || !convert();
+                return !bad_;
+            }
+
+            bool convert() {
+                // The decoded rate and channel layout include SBR and parametric stereo.
+                const int rate = frame_->sample_rate;
+                const int channels = frame_->ch_layout.nb_channels;
+                if (rate <= 0 || channels <= 0 || frame_->nb_samples <= 0) {
+                    return false;
+                }
+                if (!converter_) {
+                    const AVChannelLayout output = channels == 1 ? AVChannelLayout AV_CHANNEL_LAYOUT_MONO : AVChannelLayout AV_CHANNEL_LAYOUT_STEREO;
+                    if (swr_alloc_set_opts2(&converter_, &output, AV_SAMPLE_FMT_FLT, rate, &frame_->ch_layout, static_cast<AVSampleFormat>(frame_->format), rate, 0, nullptr) < 0 ||
+                        swr_init(converter_) < 0) {
+                        return false;
+                    }
+                    format = {static_cast<uint32_t>(rate), static_cast<uint32_t>(output.nb_channels)};
+                    src_channels_ = channels;
+                }
+                if (rate != static_cast<int>(format.rate) || channels != src_channels_) {
+                    return false;
+                }
+                frame_size_ = static_cast<size_t>(frame_->nb_samples);
+                pcm_.resize(frame_size_ * format.channels);
+                auto *dst = reinterpret_cast<uint8_t *>(pcm_.data());
+                return swr_convert(converter_, &dst, frame_->nb_samples, frame_->extended_data, frame_->nb_samples) == frame_->nb_samples;
             }
 
             bool decrypt(size_t sample) {
@@ -724,9 +696,9 @@ namespace july::audio {
                 };
                 uint32_t count = enc.subsamples ? be(2) : 0;
                 if (!count) {
-                    return crypt(packet_.data(), packet_.size());
+                    return crypt(packet_->data, packet_->size);
                 }
-                auto *at = packet_.data();
+                auto *at = packet_->data;
                 for (uint32_t i = 0; i < count; ++i) {
                     at += be(2);
                     uint32_t encrypted = be(4);
@@ -742,11 +714,14 @@ namespace july::audio {
             BufferedSpool reader_{s_};
             Track t_;
             std::unique_ptr<FragmentedInput> fragmented_;
-            HANDLE_AACDECODER h_ = nullptr;
+            AVCodecContext *decoder_ = nullptr;
+            AVPacket *packet_ = nullptr;
+            AVFrame *frame_ = nullptr;
+            SwrContext *converter_ = nullptr;
             EVP_CIPHER_CTX *cipher_ = nullptr;
-            std::vector<uint8_t> packet_;
-            std::array<INT_PCM, 2048 * 8> pcm_;
-            size_t frame_size_ = 0, src_channels_ = 0, head_ = 0, skip_ = 0;
+            std::vector<float> pcm_;
+            int src_channels_ = 0;
+            size_t frame_size_ = 0, head_ = 0, skip_ = 0;
             uint64_t next_ = 0;
             uint64_t pending_frame_ = 0;
             bool bad_ = false;

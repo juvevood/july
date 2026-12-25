@@ -4,18 +4,18 @@
 
 ## 环境与依赖
 
-本项目面向 Linux 桌面环境，运行需提供 Wayland 会话、Vulkan 驱动与 PipeWire 服务。所有运行时库、Vulkan 头文件、Wayland 协议定义与测试框架均直接使用宿主系统包；仅少数版本敏感的纯头文件库 (`glaze`、`nanosvg`、`nexus`) 固定于 [cmake/Deps.cmake](../cmake/Deps.cmake) 并缓存到 `.cache/deps`。
+本项目面向 Linux 桌面环境，运行需提供 Wayland 会话、Vulkan 驱动与 PipeWire 服务。[精简版 FFmpeg](ffmpeg.md) 随项目构建和安装。其余运行时库使用宿主系统包。纯头文件库 (`glaze`、`nanosvg`、`nexus`) 的版本固定于 [cmake/Deps.cmake](../cmake/Deps.cmake)。
 
 | 分类 | 依赖项 |
 |---|---|
-| **构建工具与协议 / 头文件** | 支持 C++26 的 GCC 16、CMake 4.0+、Ninja、`shaderc` (`glslc`)、`vulkan-headers`、`wayland-protocols`、`doctest` (测试用) |
-| **系统运行时库** | `curl`、`ffmpeg`、`flac`、`fontconfig`、`freetype2`、`giflib`、`harfbuzz`、`libfdk-aac`、`libjpeg-turbo`、`libogg`、`libpipewire`、`libpng`、`libvorbis`、`libwebp`、`libxkbcommon`、`mpg123`、`openssl`、`opus`、`qrencode`、`sqlite`、`systemd-libs`、`taglib`、`vulkan-icd-loader`、`wayland`、`zlib` |
+| **构建工具与协议 / 头文件** | 支持 C++26 的 GCC 16、CMake 4.0+、Ninja、GNU Make、`shaderc` (`glslc`)、`vulkan-headers`、`wayland-protocols`、`doctest` (测试用) |
+| **系统运行时库** | `curl`、`expat`、`flac`、`fontconfig`、`freetype2`、`giflib`、`harfbuzz`、`libjpeg-turbo`、`libogg`、`libpipewire`、`libpng`、`libvorbis`、`libwebp`、`libxkbcommon`、`mpg123`、`openssl`、`opus`、`qrencode`、`sqlite`、`systemd-libs`、`taglib`、`vulkan-icd-loader`、`wayland`、`zlib` |
 
 在 Arch Linux 上可一次性安装所需构建与运行时依赖:
 
 ```sh
 sudo pacman -S --needed base-devel cmake ninja shaderc vulkan-headers wayland-protocols doctest \
-  curl ffmpeg flac fontconfig freetype2 giflib harfbuzz libfdk-aac libjpeg-turbo libogg libpipewire \
+  curl expat flac fontconfig freetype2 giflib harfbuzz libjpeg-turbo libogg libpipewire \
   libpng libvorbis libwebp libxkbcommon mpg123 openssl opus qrencode sqlite systemd-libs \
   taglib vulkan-icd-loader wayland zlib
 ```
@@ -65,7 +65,7 @@ cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan
 | `-DJULY_LTO=OFF` | `ON` | 关闭 Release / RelWithDebInfo 的链接时优化 (LTO) |
 | `-DJULY_NATIVE=ON` | `OFF` | 按本机 CPU 优化 (`-march=native`)；产物需兼容架构运行 |
 | `-DJULY_WERROR=ON` | `OFF` | 将项目编译告警视为错误 (`-Werror`，CI 默认开启) |
-| `-DJULY_TEST_GRAPHICS=ON` | `OFF` | 启用 Wayland / Vulkan 图形集成测试 (需 `kwin_wayland`) |
+| `-DJULY_TEST_GRAPHICS=ON` | `OFF` | 在当前 Wayland 会话中运行 Vulkan 图形集成测试 (需支持 layer-shell, 建议使用独立测试会话) |
 
 ## 配置与数据
 

@@ -28,8 +28,8 @@ namespace july {
     struct LyricCandidate {
         Track track;
         std::vector<LyricLine> lines;
+        std::string_view service;
         bool word_timed = false;
-        bool has_translation = false;
         bool has_romanization = false;
     };
 

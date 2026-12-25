@@ -46,6 +46,7 @@ namespace july::net {
         bool follow_redirects = true;
         std::optional<CookieJar> cookie_jar;
         std::string method;
+        long timeout_seconds = 30;
         size_t max_bytes = 32u << 20;
     };
 

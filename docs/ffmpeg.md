@@ -1,17 +1,17 @@
-# FFmpeg and LGPL distribution
+# July 的精简版 FFmpeg
 
-July uses FFmpeg `libavformat` to demux fragmented MP4 audio such as Bilibili DASH. Its custom AVIO callbacks read from the existing `Spool`, so packet data remains range-backed and can be read as playback progresses. The existing AAC decoder and CENC handling remain in use for decoded packets and regular MP4 files. July does not invoke the FFmpeg command-line program.
+July 参考 [NeriPlayer 的共享库分发方式](https://github.com/cwuom/NeriPlayer-Desktop/blob/main/src-tauri/crates/neri-playback/native/ffmpeg/README.md), 由 CMake 从 [FFmpeg 8.1.3 源码](https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz) 构建专用共享库。构建需要 GNU Make, 无需系统 FFmpeg 开发包或 FDK-AAC。
 
-## Build dependencies
+## 音频路径
 
-CMake requires the `libavformat`, `libavcodec` and `libavutil` pkg-config modules. The matching development headers and shared libraries are needed when building. FFmpeg's headers and runtime libraries must have compatible ABI versions.
+- 普通 MP4 和 M4A 由 July 解析采样表, 并按需执行 CENC 解密。
+- 分片 MP4 (包括 B 站 DASH) 由 libavformat 的 MOV 解封装器通过自定义 AVIO 从 Spool 读取。网络请求和缓存仍由 July 管理。
+- 两条路径都使用 libavcodec 解码 AAC, 通过 libswresample 转为交错浮点 PCM, 多声道音频混合为立体声。libavutil 提供基础数据结构和时间换算。
 
-On Arch Linux, install the `ffmpeg` package alongside the other dependencies in [development.md](development.md). Other distributions should install the development packages that provide those three pkg-config modules.
+## 构建与分发
 
-## LGPL distribution
+[构建配置](../cmake/FFmpeg.cmake) 固定了源码校验值和启用的组件。首次构建自动下载源码, 离线构建可以传入 `-DJULY_FFMPEG_ARCHIVE=/path/to/ffmpeg-8.1.3.tar.xz`。Nix 使用固定哈希预取同一份源码。
 
-FFmpeg can be distributed under LGPL terms when the selected build contains no GPL or nonfree components. For July packages that bundle FFmpeg, use shared libraries built with GPL and nonfree components disabled, and enable only the required MP4 demuxer and dependencies. Keep the FFmpeg license text, the exact build configuration, and the corresponding source available with the package. The source and shared-library versions must match the packaged binaries.
+共享库名称带有 `-july` 后缀, 安装在 `<libdir>/july`。移动应用时请保留安装目录结构。可用 `ldd bin/july` 检查加载路径。
 
-Do not assume that every system FFmpeg build is LGPL-only. Check the actual build configuration before bundling its libraries. A package that relies on FFmpeg libraries supplied by the operating system should follow that distribution's dependency and license metadata instead of copying those libraries into the July package.
-
-For FFmpeg's licensing details, see [FFmpeg Legal](https://ffmpeg.org/legal.html). The linked [NeriPlayer FFmpeg guide](https://github.com/cwuom/NeriPlayer-Desktop/blob/main/src-tauri/crates/neri-playback/native/ffmpeg/README.md) describes a minimal shared-library build and the materials it keeps for LGPL distribution.
+此配置使用 FFmpeg 的 LGPL 2.1 或更高版本组件。Linux 发布页随二进制包提供对应的未修改源码归档和校验值。安装包的 `share/licenses/july/ffmpeg` 目录包含许可证和构建配置。参见 [FFmpeg Legal](https://ffmpeg.org/legal.html)。

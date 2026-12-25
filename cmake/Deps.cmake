@@ -1,5 +1,4 @@
-# Pinned header-only dependencies are fetched here. Runtime libraries, Wayland
-# protocols, and standard system headers come from host packages.
+# Pinned header-only dependencies.
 include(FetchContent)
 
 FetchContent_Declare(
@@ -49,11 +48,9 @@ pkg_check_modules(
   zlib
   libmpg123
   flac
-  fdk-aac
   ogg
   opus
   vorbisfile)
-pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
 pkg_check_modules(PIPEWIRE REQUIRED libpipewire-0.3)
 pkg_check_modules(
   UI
@@ -75,6 +72,7 @@ pkg_check_modules(
   libwebp
   libwebpdemux)
 find_package(GIF REQUIRED)
+pkg_check_modules(EXPAT REQUIRED IMPORTED_TARGET expat)
 pkg_check_modules(QRENCODE REQUIRED IMPORTED_TARGET libqrencode)
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
 pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
