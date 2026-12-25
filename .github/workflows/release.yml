@@ -43,7 +43,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    container: ubuntu:26.04
+    container: ubuntu:26.10
     env:
       TAG: ${{ inputs.tag || needs.release-please.outputs.tag || github.ref_name }}
     steps:

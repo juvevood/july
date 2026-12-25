@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.12
+
+* Introduce July branding and independent update channels.
+* Build Linux x64 and ARM64 archives with GCC 16.2.
+
 > Versions through 0.1.11 document the upstream [Lyren](https://github.com/huxint/lyren) project. The links below refer to its original commits and releases.
 
 ## [0.1.11](https://github.com/huxint/lyren/compare/v0.1.10...v0.1.11) (2026-12-23)

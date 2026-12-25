@@ -22,14 +22,14 @@ sudo pacman -S --needed base-devel cmake ninja shaderc vulkan-headers wayland-pr
 
 ## Linux 发布包
 
-在 Ubuntu 26.04 的 x64 或 arm64 环境中，从仓库根目录执行以下命令。脚本按当前 CPU 架构生成 `dist/july-v<version>-linux-<arch>.tar.gz`，使用系统动态库。
+在 Ubuntu 26.10 的 x64 或 arm64 环境中，从仓库根目录执行以下命令。脚本按当前 CPU 架构生成 `dist/july-v<version>-linux-<arch>.tar.gz`，使用系统动态库。
 
 ```sh
 sudo bash .github/ci/linux-deps.sh
 CC=gcc-16 CXX=g++-16 bash packaging/linux.sh
 ```
 
-Release 工作流在 release-please 创建版本后自动打包。首次发布也可推送与 CMake 版本一致的 `v*` 标签，两个架构打包成功后自动创建 Release。手动补传时选择已有 Release 的标签 (如 `v0.1.11`)，该标签须包含打包脚本且版本与 CMake 一致。两个架构均构建成功后，工作流将归档和 `SHA256SUMS` 上传到 `juvevood/july`。
+Release 工作流在 release-please 创建版本后自动打包。首次发布也可推送与 CMake 版本一致的 `v*` 标签，两个架构打包成功后自动创建 Release。手动补传时选择已有 Release 的标签 (如 `v0.1.12`)，该标签须包含打包脚本且版本与 CMake 一致。两个架构均构建成功后，工作流将归档和 `SHA256SUMS` 上传到 `juvevood/july`。
 
 ## 构建与测试
 
