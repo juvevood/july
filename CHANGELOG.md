@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.18](https://github.com/juvevood/july/compare/v0.1.17...v0.1.18) (2026-12-25)
+
+
+### Bug Fixes
+
+* bundle Linux runtime libraries ([db3c55d](https://github.com/juvevood/july/commit/db3c55db32352adf64878141d15d7c611670caa5))
+* bundle Linux runtime libraries ([#12](https://github.com/juvevood/july/issues/12)) ([db3c55d](https://github.com/juvevood/july/commit/db3c55db32352adf64878141d15d7c611670caa5))
+
 ## [0.1.17](https://github.com/juvevood/july/compare/v0.1.16...v0.1.17) (2026-12-25)
 
 
