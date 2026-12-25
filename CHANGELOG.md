@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.14](https://github.com/juvevood/july/compare/v0.1.13...v0.1.14) (2026-12-25)
+
+
+### Bug Fixes
+
+* use trivial artist spans for constant initialization ([#2](https://github.com/juvevood/july/issues/2)) ([24bff66](https://github.com/juvevood/july/commit/24bff665e045d7367279dfdc27b99fab72aa9f28))
+
 ## [0.1.13](https://github.com/juvevood/july/compare/v0.1.12...v0.1.13) (2026-12-25)
 
 
