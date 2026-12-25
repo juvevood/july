@@ -91,7 +91,7 @@ jobs:
           files=("july-$TAG-linux-"{x64,arm64}.tar.gz ffmpeg-*.tar.xz)
           sha256sum "${files[@]}" > SHA256SUMS
           if [[ "$GITHUB_REF_TYPE" == tag ]] && ! gh release view "$TAG" >/dev/null; then
-            gh release create "$TAG" --verify-tag --title "July $TAG" --generate-notes "${files[@]}" SHA256SUMS
+            gh release create "$TAG" --verify-tag --title "July $TAG" --notes-from-tag "${files[@]}" SHA256SUMS
           else
             gh release upload "$TAG" "${files[@]}" SHA256SUMS --clobber
           fi
