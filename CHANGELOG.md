@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.16](https://github.com/juvevood/july/compare/v0.1.15...v0.1.16) (2026-12-25)
+
+### Lyrics
+
+* Follow along with theme-aware, character-by-character highlighting. July now searches AMLL and LRCLIB for synchronized lyrics and preserves translations when available.
+* Turn on **Auto-align lyrics** to estimate character timing on your device using buffered audio.
+* Select lines in the playback view to preview a lyric card.
+
+### Bilibili
+
+* Browse your account's favorite folders and keep scrolling past unavailable videos.
+* Music recommendations keep their order across overlapping pages. Charts show the latest period and remain available when another chart fails to load.
+* Lyric search separates the song title from video titles and uses the performer and duration to find a closer match.
+
+### Desktop
+
+* Restored July branding on the home screen when using system window decorations.
+
 ## [0.1.15](https://github.com/juvevood/july/compare/v0.1.14...v0.1.15) (2026-12-25)
 
 
