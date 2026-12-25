@@ -1,0 +1,294 @@
+cmake_minimum_required(VERSION 4.0)
+project(july VERSION 0.1.11 LANGUAGES C CXX) # x-release-please-version
+
+set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+option(JULY_LTO "Optimize across translation units in optimized builds" ON)
+option(JULY_NATIVE "Tune optimized builds for this machine's CPU" OFF)
+option(JULY_WERROR "Treat project compiler warnings as errors" OFF)
+if(JULY_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(LANGUAGES C CXX)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
+endif()
+
+include(CTest)
+option(JULY_TEST_GRAPHICS "Include tests requiring Wayland and Vulkan in CTest" OFF)
+
+include(cmake/Deps.cmake)
+include(cmake/WaylandProtocols.cmake)
+include(cmake/Shaders.cmake)
+
+# Icons: every SVG under assets/icons is embedded and looked up by file name.
+file(GLOB ICON_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/assets/icons/*.svg)
+set(icon_arrays "")
+set(icon_entries "")
+foreach(f ${ICON_FILES})
+    get_filename_component(name ${f} NAME_WE)
+    string(MAKE_C_IDENTIFIER ${name} id)
+    string(APPEND icon_arrays "static const unsigned char svg_${id}[] = {\n#embed \"icons/${name}.svg\" suffix(, 0)\n};\n")
+    string(APPEND icon_entries "    {\"${name}\", reinterpret_cast<const char*>(svg_${id})},\n")
+endforeach()
+file(
+    CONFIGURE
+    OUTPUT
+    ${CMAKE_BINARY_DIR}/generated/icon_data.cpp
+    CONTENT
+    "// Generated from assets/icons by CMakeLists.txt.
+#include \"text/icons.hpp\"
+
+namespace july::text {
+${icon_arrays}
+const IconSource icon_sources[] = {
+${icon_entries}};
+const std::size_t icon_source_count = std::size(icon_sources);
+}
+"
+    @ONLY)
+
+# Headless services, playback and persistence.
+add_library(
+    july_base STATIC
+    src/core/log.cpp
+    src/core/i18n.cpp
+    src/core/loop.cpp
+    src/core/utf8.cpp
+    src/core/encoding.cpp
+    src/core/crypto.cpp
+    src/sys/paths.cpp
+    src/sys/config.cpp
+    src/sys/creds.cpp
+    src/net/http.cpp
+    src/net/fetch.cpp
+    src/audio/spool.cpp
+    src/audio/decoder.cpp
+    src/audio/dec_mp3.cpp
+    src/audio/dec_flac.cpp
+    src/audio/dec_vorbis.cpp
+    src/audio/dec_opus.cpp
+    src/audio/dec_wav.cpp
+    src/audio/dec_mp4.cpp
+    src/audio/eq.cpp
+    src/audio/tempo.cpp
+    src/audio/output.cpp
+    src/audio/player.cpp
+    src/ncm/crypto.cpp
+    src/ncm/xeapi.cpp
+    src/ncm/client.cpp
+    src/ncm/netease.cpp
+    src/qq/crypto.cpp
+    src/qq/auth.cpp
+    src/qq/client.cpp
+    src/qq/qq.cpp
+    src/qishui/client.cpp
+    src/qishui/qishui.cpp
+    src/qishui/media.cpp
+    src/kugou/client.cpp
+    src/kugou/kugou.cpp
+    src/kugou/lyrics.cpp
+    src/bodian/client.cpp
+    src/bodian/bodian.cpp
+    src/bili/wbi.cpp
+    src/bili/client.cpp
+    src/bili/bili.cpp
+    src/subsonic/subsonic.cpp
+    src/media/types.cpp
+    src/media/provider.cpp
+    src/media/lyrics.cpp)
+target_include_directories(july_base PUBLIC src)
+target_include_directories(july_base SYSTEM PUBLIC ${PIPEWIRE_INCLUDE_DIRS})
+target_link_libraries(july_base PUBLIC PkgConfig::MEDIA PkgConfig::FFMPEG ${PIPEWIRE_LINK_LIBRARIES} PRIVATE glaze Threads::Threads PkgConfig::SDBUS)
+# PipeWire's pkg-config emits -fno-strict-aliasing -fno-strict-overflow for spa/pod macros; scope them to output.cpp only.
+set_source_files_properties(src/audio/output.cpp PROPERTIES COMPILE_OPTIONS "${PIPEWIRE_CFLAGS_OTHER}")
+target_compile_options(
+    july_base
+    PUBLIC -Wall
+           -Wextra
+           -Wno-missing-field-initializers
+           $<$<BOOL:${JULY_WERROR}>:-Werror>
+           --embed-dir=${CMAKE_SOURCE_DIR}/assets
+           $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
+           $<$<COMPILE_LANGUAGE:CXX>:-fcontracts>
+           $<$<COMPILE_LANGUAGE:CXX>:$<IF:$<CONFIG:Debug>,-fcontract-evaluation-semantic=enforce,-fcontract-evaluation-semantic=ignore>>
+           $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-fno-trapping-math;-fno-math-errno;-fno-signed-zeros;-ffunction-sections;-fdata-sections>)
+target_link_options(july_base PUBLIC -fcontracts $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-Wl,--gc-sections>)
+if(JULY_NATIVE)
+    target_compile_options(july_base PUBLIC $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-march=native>)
+endif()
+
+# Reusable window, rendering and UI code; tests do not need the application shell.
+add_library(
+    july_ui STATIC
+    ${CMAKE_BINARY_DIR}/generated/icon_data.cpp
+    src/wl/display.cpp
+    src/wl/input.cpp
+    src/wl/clipboard.cpp
+    src/wl/surface.cpp
+    src/wl/window.cpp
+    src/wl/layer.cpp
+    src/gfx/context.cpp
+    src/gfx/renderer.cpp
+    src/gfx/image.cpp
+    src/text/fonts.cpp
+    src/text/shaper.cpp
+    src/text/atlas.cpp
+    src/text/icons.cpp
+    src/ui/theme.cpp
+    src/ui/painter.cpp
+    src/ui/motion.cpp
+    src/ui/text_edit.cpp
+    src/ui/ui.cpp
+    src/ui/widgets.cpp
+    src/ui/text_box.cpp
+    src/ui/frames.cpp
+    src/ui/shortcuts.cpp)
+target_link_libraries(july_ui PUBLIC july_base PkgConfig::UI Vulkan::Headers PRIVATE glaze PkgConfig::IMAGE GIF::GIF nanosvg)
+
+# Headless application models (no Wayland, Vulkan, image or UI dependencies).
+add_library(
+    july_model STATIC
+    src/sys/bus.cpp
+    src/sys/mpris.cpp
+    src/sys/tray.cpp
+    src/sys/portal_shortcuts.cpp
+    src/local/local.cpp
+    src/app/state.cpp
+    src/app/store.cpp
+    src/app/model/playback.cpp
+    src/app/model/matcher.cpp
+    src/app/model/local_playlists.cpp
+    src/app/model/pins.cpp
+    src/app/model/library.cpp
+    src/app/model/catalog.cpp
+    src/app/model/social.cpp
+    src/app/model/comments.cpp
+    src/app/model/browser.cpp
+    src/app/model/accounts.cpp
+    src/app/model/updates.cpp)
+set_source_files_properties(src/app/model/updates.cpp PROPERTIES COMPILE_DEFINITIONS "JULY_VERSION=\"${PROJECT_VERSION}\"")
+target_link_libraries(july_model PUBLIC july_base PkgConfig::SDBUS glaze PRIVATE PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
+
+add_library(
+    july_lib STATIC
+    src/app/images.cpp
+    src/app/app.cpp
+    src/app/script.cpp
+    src/app/view/part.cpp
+    src/app/view/shell.cpp
+    src/app/view/chrome.cpp
+    src/app/view/pages.cpp
+    src/app/view/page_recommend.cpp
+    src/app/view/page_discover.cpp
+    src/app/view/page_collection.cpp
+    src/app/view/page_stats.cpp
+    src/app/view/tracks.cpp
+    src/app/view/dialogs.cpp
+    src/app/view/account_dialog.cpp
+    src/app/view/settings.cpp
+    src/app/view/profile.cpp
+    src/app/view/feed.cpp
+    src/app/view/side_panel.cpp
+    src/app/view/comments_view.cpp
+    src/app/view/player_bar.cpp
+    src/app/view/lyric_card.cpp
+    src/app/view/stage.cpp
+    src/app/view/desktop.cpp
+    src/app/view/tray_menu.cpp)
+target_link_libraries(july_lib PUBLIC july_model july_ui PRIVATE nexus)
+# nexus uses std::atomic_thread_fence internally; GCC emits -Wtsan even through -isystem headers.
+set_source_files_properties(src/app/images.cpp PROPERTIES COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU>:-Wno-tsan>")
+add_wayland_protocols(
+    july_ui
+    ${WP_DIR}/stable/xdg-shell/xdg-shell.xml
+    ${WP_DIR}/stable/viewporter/viewporter.xml
+    ${WP_DIR}/stable/tablet/tablet-v2.xml
+    ${WP_DIR}/staging/cursor-shape/cursor-shape-v1.xml
+    ${WP_DIR}/staging/fractional-scale/fractional-scale-v1.xml
+    ${WP_DIR}/staging/xdg-activation/xdg-activation-v1.xml
+    ${WP_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+    ${WP_DIR}/unstable/text-input/text-input-unstable-v3.xml
+    ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
+add_shaders(july_ui shaders/ui.vert shaders/ui.frag)
+
+add_executable(july src/main.cpp)
+target_link_libraries(july PRIVATE july_lib)
+
+include(GNUInstallDirs)
+install(TARGETS july RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+set(july_icon_dir "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
+install(FILES assets/july.svg DESTINATION "${july_icon_dir}")
+# Application menus can load the SVG directly before refreshing the icon theme cache.
+install(CODE "
+    set(july_icon_path \"${july_icon_dir}/july.svg\")
+    set(july_desktop_path \"${CMAKE_INSTALL_DATADIR}/applications/july.desktop\")
+    cmake_path(ABSOLUTE_PATH july_icon_path BASE_DIRECTORY \"\${CMAKE_INSTALL_PREFIX}\")
+    cmake_path(ABSOLUTE_PATH july_desktop_path BASE_DIRECTORY \"\${CMAKE_INSTALL_PREFIX}\")
+    configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/assets/july.desktop.in\" \"\$ENV{DESTDIR}\${july_desktop_path}\" @ONLY)
+    list(APPEND CMAKE_INSTALL_MANIFEST_FILES \"\${july_desktop_path}\")
+")
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/july)
+install(FILES assets/icons/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/july RENAME LICENSE-icons)
+
+add_executable(july-probe tools/july-probe.cpp)
+target_link_libraries(july-probe PRIVATE july_base PkgConfig::QRENCODE glaze)
+
+if(BUILD_TESTING)
+    add_library(july_test_main OBJECT tests/main.cpp)
+    target_link_libraries(july_test_main PUBLIC doctest::doctest PRIVATE july_base)
+
+    add_executable(
+        july_tests
+        tests/test_loop.cpp
+        tests/test_result.cpp
+        tests/test_config.cpp
+        tests/test_i18n.cpp
+        tests/test_text.cpp
+        tests/test_utf8.cpp
+        tests/test_encoding.cpp
+        tests/test_ui.cpp
+        tests/test_audio.cpp
+        tests/test_http.cpp
+        tests/test_ncm.cpp
+        tests/test_xeapi.cpp
+        tests/test_qq.cpp
+        tests/test_kugou.cpp
+        tests/test_bodian.cpp
+        tests/test_bili.cpp
+        tests/test_qishui.cpp
+        tests/test_subsonic.cpp
+        tests/test_provider.cpp
+        tests/test_timeline.cpp
+        tests/test_lyrics.cpp
+        tests/test_image.cpp
+        tests/test_model.cpp
+        tests/test_properties.cpp)
+    target_link_libraries(july_tests PRIVATE july_model july_ui PkgConfig::IMAGE PkgConfig::TAGLIB july_test_main glaze)
+    target_compile_definitions(july_tests PRIVATE JULY_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+    add_test(NAME unit COMMAND july_tests)
+    set_tests_properties(unit PROPERTIES ENVIRONMENT "XDG_CACHE_HOME=${CMAKE_BINARY_DIR}/test-cache;NO_PROXY=127.0.0.1;no_proxy=127.0.0.1")
+    add_test(NAME no_alsa COMMAND ${CMAKE_COMMAND} "-DEXECUTABLES=$<TARGET_FILE:july>;$<TARGET_FILE:july-probe>" -P ${CMAKE_SOURCE_DIR}/tests/no_alsa.cmake)
+
+    find_program(JULY_DBUS_RUN_SESSION dbus-run-session)
+    if(JULY_DBUS_RUN_SESSION)
+        add_executable(july_dbus_tests tests/test_dbus.cpp)
+        target_link_libraries(july_dbus_tests PRIVATE july_model july_test_main)
+        add_test(NAME dbus COMMAND ${JULY_DBUS_RUN_SESSION} -- $<TARGET_FILE:july_dbus_tests>)
+        set_tests_properties(dbus PROPERTIES TIMEOUT 15)
+    endif()
+
+    if(JULY_TEST_GRAPHICS)
+        add_executable(july_gfx_tests tests/test_gfx.cpp tests/test_view.cpp)
+        target_link_libraries(july_gfx_tests PRIVATE july_lib july_test_main)
+        find_program(JULY_KWIN_WAYLAND kwin_wayland REQUIRED)
+        add_test(NAME graphics COMMAND sh ${CMAKE_SOURCE_DIR}/tests/test_gfx.sh $<TARGET_FILE:july_gfx_tests> ${JULY_KWIN_WAYLAND})
+        set_tests_properties(graphics PROPERTIES TIMEOUT 120)
+    endif()
+endif()

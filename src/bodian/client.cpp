@@ -1,0 +1,138 @@
+#include "bodian/client.hpp"
+
+#include <glaze/glaze.hpp>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <format>
+
+#include "core/crypto.hpp"
+#include "core/encoding.hpp"
+#include "core/time.hpp"
+
+namespace july::bodian {
+
+    namespace {
+        struct Envelope {
+            int code = 0;
+            std::optional<std::string> msg;
+        };
+
+        Reply response(net::Response response) {
+            if (!response.error.empty()) {
+                return {.error = std::move(response.error)};
+            }
+            if (response.status < 200 || response.status >= 300) {
+                return {.error = std::format("Bodian Music: HTTP {}", response.status)};
+            }
+            Envelope value;
+            if (glz::read<glz::opts{.error_on_unknown_keys = false}>(value, response.body)) {
+                return {.error = "Could not parse server response"};
+            }
+            Reply out{.code = value.code, .body = std::move(response.body)};
+            if (value.code != 200) {
+                out.error = std::format("Bodian Music: {} ({})", value.msg.value_or("Request failed"), value.code);
+            }
+            return out;
+        }
+    } // namespace
+
+    std::string signature(std::string_view path, std::string_view query, std::string_view body) {
+        std::array<size_t, 128> counts{};
+        for (unsigned char c : query) {
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+                ++counts[c];
+            }
+        }
+        constexpr std::string_view salt = "kuwotest";
+        std::string input;
+        input.reserve(std::max(body.size() + salt.size(), salt.size() + query.size() + 32 + path.size()));
+        std::string digest;
+        if (!body.empty()) {
+            input = body;
+            input += salt;
+            digest = crypto::md5_hex(input);
+        }
+        input = salt;
+        // Counting the fixed ASCII alphabet keeps the signature construction linear.
+        for (unsigned char c : std::string_view("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")) {
+            input.append(counts[c], static_cast<char>(c));
+        }
+        input += digest;
+        input += path;
+        return crypto::md5_hex(input);
+    }
+
+    bool Client::logged_in() const {
+        return !get("uid").empty() && !get("token").empty();
+    }
+
+    void Client::ensure_device() {
+        if (!get("devid").empty()) {
+            return;
+        }
+        session["devid"] = crypto::random_uuid();
+        if (on_session) {
+            on_session();
+        }
+    }
+
+    void Client::clear_login() {
+        for (std::string_view key : {"uid", "token", "nickname", "avatar"}) {
+            session.erase(std::string(key));
+        }
+        if (on_session) {
+            on_session();
+        }
+    }
+
+    net::Request Client::request(Call call, int64_t timestamp) const {
+        call.query.emplace_back("uid", logged_in() ? get("uid") : "-1");
+        call.query.emplace_back("token", logged_in() ? get("token") : "");
+        if (call.sign) {
+            call.query.emplace_back("timestamp", std::to_string(timestamp));
+            call.query.emplace_back("sign", "");
+        }
+        auto query = encoding::query_string(call.query, encoding::UrlStyle::form);
+        if (call.sign) {
+            query += signature(call.path, query, call.body ? std::string_view(*call.body) : std::string_view{});
+        }
+        net::Request request{.url = base_url_ + call.path + '?' + query,
+                             .body = std::move(call.body),
+                             .headers = {"User-Agent: Dart/3.3 (dart:io)", call.android ? "plat: android" : "plat: win", "channel: W1", "ver: 1.1.7", "svrver: 13",
+                                         "api-ver: application/json", "brand: Windows", "net: wifi", "devid: " + get("devid"), "qimei36: " + get("devid")},
+                             .method = std::move(call.method)};
+        if (request.body) {
+            request.headers.emplace_back("Content-Type: application/json");
+        }
+        if (logged_in()) {
+            request.headers.emplace_back("uid: " + get("uid"));
+            request.headers.emplace_back("token: " + get("token"));
+        }
+        return request;
+    }
+
+    Task<Reply> Client::call(Call call) {
+        ensure_device();
+        const auto now = unix_timestamp<std::chrono::milliseconds>();
+        const std::string token = get("token");
+        auto req = request(std::move(call), now);
+        const bool read = req.method == "GET" || (req.method.empty() && !req.body);
+        auto reply = response(co_await net::fetch_retry(loop_, http_, std::move(req), read ? net::Retry::network : net::Retry::never));
+        if (token != get("token")) {
+            co_return Reply{.error = "Bodian Music session changed; retry the action"};
+        }
+        if (reply.code == 11012 && !token.empty()) {
+            clear_login();
+        }
+        co_return reply;
+    }
+
+    Task<Reply> Client::lyric(std::string id, bool words) {
+        std::string payload = std::format("type=lyric&req=2&lrcx={}&rid={}&songname=&artist=&corp=kuwo&fromchannel=bodian", words ? 1 : 0, id);
+        net::Request req{.url = "https://mlyric.kuwo.cn/mobi.s?f=bodian&q=" + encoding::url_encode(encoding::base64(payload), encoding::UrlStyle::form)};
+        co_return response(co_await net::fetch_retry(loop_, http_, std::move(req)));
+    }
+
+} // namespace july::bodian

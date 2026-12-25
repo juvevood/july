@@ -1,0 +1,26 @@
+#pragma once
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+namespace july::paths {
+
+    // Accepts a native path, ~/path, or a percent-encoded file URI.
+    std::filesystem::path expand_user_path(std::string_view input);
+    // Formats a native path as a percent-encoded RFC 8089 file:// URI.
+    std::string file_uri(const std::filesystem::path &path);
+
+    // XDG base directories with a "july" subdirectory; created on first use.
+    std::filesystem::path config_dir();
+    std::filesystem::path state_dir();
+    std::filesystem::path cache_dir();
+    // XDG user export directories with a "July" subdirectory (not created until written to).
+    std::filesystem::path pictures_dir();
+    std::filesystem::path music_dir();
+    // Atomically creates a new unique timestamped file in dir using exclusive creation (never overwrites).
+    // Returns the created filename on success, or an empty string on error.
+    std::string save_unique_file(const std::filesystem::path &dir, std::string_view prefix, std::string_view ext, std::string_view bytes);
+    // Atomically writes bytes to a temp sibling and renames it over path. Returns an empty string on success, or an error description.
+    std::string atomic_write_file(const std::filesystem::path &path, std::string_view bytes);
+
+} // namespace july::paths

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="night" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#102e42"/>
+      <stop offset="55%" stop-color="#101731"/>
+      <stop offset="100%" stop-color="#281845"/>
+    </linearGradient>
+    <linearGradient id="aurora" gradientUnits="userSpaceOnUse" x1="79" y1="24" x2="49" y2="105">
+      <stop offset="0%" stop-color="#edffca"/>
+      <stop offset="22%" stop-color="#67ffcd"/>
+      <stop offset="46%" stop-color="#25cfe2"/>
+      <stop offset="78%" stop-color="#8780ff"/>
+      <stop offset="100%" stop-color="#d199ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#night)"/>
+  <path fill="url(#aurora)" d="M87 31a7 7 0 0 1 14 0v37a37 37 0 0 1-74 0a7 7 0 0 1 14 0a23 23 0 0 0 46 0Z"/>
+  <path fill="none" stroke="url(#aurora)" stroke-width="7" stroke-linecap="round" d="M52 67C60 54 68 80 76 67"/>
+</svg>

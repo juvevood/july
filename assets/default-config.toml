@@ -1,0 +1,144 @@
+# July preferences. Changes apply immediately, except GPU selection requires a restart.
+# All options are also available in Settings. Remove this file to restore the defaults.
+
+[interface]
+# en | zh
+language = "zh"
+# wave | line: wave ripples through the played part, line keeps it flat
+progress = "wave"
+# Keep playing in the background when the window is closed; relaunching brings it back.
+close_to_background = false
+# Check GitHub Releases for new versions on startup.
+check_updates = true
+
+[gpu]
+# integrated: lower power use; discrete: dedicated GPU. Requires a restart.
+device = "integrated"
+
+[render]
+# Animation frame limit. 0 follows the display refresh rate.
+max_fps = 0
+
+[playback]
+# standard | higher | exhigh | lossless | hires | master. Availability depends on your account.
+# The player shows the quality granted by the service.
+quality = "lossless"
+# skip: skip preview-only tracks; play: play the available preview
+trial = "skip"
+# Match track loudness using the gain reported by the service.
+normalize = false
+# Persistent audio cache limit in MiB; 0 disables keeping tracks on disk.
+cache_size = 512
+# Automatically match and play from another platform when a song is unavailable.
+auto_fallback = false
+# Fetch lyrics from another platform when missing or lacking word-by-word timing.
+lyric_fallback = true
+# Preferred PipeWire audio output node.name; empty follows the system default.
+output_device = ""
+# Claim the PipeWire output sink exclusively while playing (also enables sample rate matching; released on pause).
+exclusive = false
+# Request PipeWire to switch graph sample rate to match the playing track (for external DACs).
+rate_passthrough = false
+# Crossfade duration in seconds between non-album tracks (0 = off / gapless, up to 12).
+crossfade = 0
+# Pitch-preserving playback speed (0.5 to 2.0).
+speed = 1.0
+
+[playback.eq]
+enabled = false
+preset = "flat"
+preamp = 0.0
+bands = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+[theme]
+# dark | light | system (follows the desktop color-scheme portal)
+mode = "dark"
+# Built-in dark schemes: obsidian | mocha | twilight | espresso (or a custom file in ~/.config/july/themes/*.toml)
+dark_scheme = "obsidian"
+# Built-in light schemes: paper | ivory (or a custom file in ~/.config/july/themes/*.toml)
+light_scheme = "paper"
+# "auto" follows the album cover, "neutral" keeps monochrome highlights, or use a preset
+# (crimson, coral, amber, emerald, teal, cobalt, indigo, rose) or hex color such as "#c33449".
+accent = "auto"
+# Base text size in logical pixels.
+font_size = 14
+# Corner radius in logical pixels.
+radius = 10
+# Animation duration multiplier. 0 disables transitions.
+motion = 1.0
+
+# Per-role font families. Empty uses system defaults (or follows the UI font for numeric/lyrics).
+[theme.fonts]
+latin = ""
+cjk = ""
+numeric = ""
+lyrics = ""
+
+# Optional overrides. Omitted keys follow the selected theme.
+# Colors accept "#rgb", "#rrggbb", or "#rrggbbaa".
+[theme.colors]
+# bg = "#111113"
+# surface = "#1a1a1e"
+# elevated = "#232329"
+# border = "#2c2c33"
+# text = "#ececf1"
+# text_dim = "#9a9aa5"
+# danger = "#e5484d"
+
+# Layout and appearance. Show/hide, placement and locking are player controls.
+[desktop_lyrics]
+font_size = 30
+# "accent" follows the accent color, or use a custom color.
+highlight = "accent"
+color = "#ffffff"
+outline = "#000000a0"
+# Overall desktop lyrics opacity (0.2 to 1.0).
+opacity = 1.0
+# 1 or 2 lines shown in floating mode.
+lines = 2
+# center | left: horizontal alignment of floating lyrics.
+align = "center"
+# Fade out floating lyrics when paused or when a song has no lyrics.
+auto_hide = false
+# Preferred display output name (e.g. "DP-1", "eDP-1"); empty follows the compositor default.
+output = ""
+
+[desktop_lyrics.island]
+cover = true
+# The progress ring goes around the cover and is hidden without it.
+progress = true
+# Show lyric translation in the expanded island card.
+translation = false
+
+[local]
+# Folders scanned for the local music library.
+folders = []
+
+[shortcuts]
+# Allow single-key shortcuts without Ctrl/Alt/Super (disable to avoid accidental triggers).
+single_key = true
+# Set any binding to "" to unbind it.
+play_pause = "Space"
+seek_back = "Left"
+seek_forward = "Right"
+seek_chorus = ""
+previous = "Ctrl+Left"
+next = "Ctrl+Right"
+volume_up = "Up"
+volume_down = "Down"
+mute = "M"
+stage = "L"
+fullscreen = "F11"
+queue = "Q"
+comments = "C"
+desktop_lyrics = "D"
+search = "/"
+shortcuts = "?"
+quit = "Ctrl+Q"
+
+# Self-hosted OpenSubsonic / Subsonic servers (passwords and API keys are stored encrypted separately).
+# [[subsonic]]
+# id = "navidrome"
+# name = "Navidrome"
+# url = "https://music.example.com"
+# username = "alice"

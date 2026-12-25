@@ -1,0 +1,6 @@
+/dist/
+/build*/
+/.scratch/
+/.cache/
+CMakeUserPresets.json
+compile_commands.json

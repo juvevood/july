@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="176" viewBox="0 0 840 176" role="img" aria-label="July (七月) — Wayland Native Music Player">
+  <defs>
+    <linearGradient id="string-left" x1="48" y1="154" x2="348" y2="154" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#30363d" stop-opacity="0" />
+      <stop offset="35%" stop-color="#30363d" stop-opacity="1" />
+      <stop offset="100%" stop-color="#8b949e" stop-opacity="0.7" />
+    </linearGradient>
+    <linearGradient id="string-right" x1="492" y1="154" x2="792" y2="154" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b949e" stop-opacity="0.7" />
+      <stop offset="65%" stop-color="#30363d" stop-opacity="1" />
+      <stop offset="100%" stop-color="#30363d" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(228, 28) scale(0.65625)">
+    <defs>
+      <linearGradient id="night" x1="0%" y1="0%" x2="80%" y2="100%">
+        <stop offset="0%" stop-color="#102e42"/>
+        <stop offset="55%" stop-color="#101731"/>
+        <stop offset="100%" stop-color="#281845"/>
+      </linearGradient>
+      <linearGradient id="aurora" gradientUnits="userSpaceOnUse" x1="79" y1="24" x2="49" y2="105">
+        <stop offset="0%" stop-color="#edffca"/>
+        <stop offset="22%" stop-color="#67ffcd"/>
+        <stop offset="46%" stop-color="#25cfe2"/>
+        <stop offset="78%" stop-color="#8780ff"/>
+        <stop offset="100%" stop-color="#d199ff"/>
+      </linearGradient>
+    </defs>
+    <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#night)"/>
+    <path fill="url(#aurora)" d="M87 31a7 7 0 0 1 14 0v37a37 37 0 0 1-74 0a7 7 0 0 1 14 0a23 23 0 0 0 46 0Z"/>
+    <path fill="none" stroke="url(#aurora)" stroke-width="7" stroke-linecap="round" d="M52 67C60 54 68 80 76 67"/>
+  </g>
+
+  <!-- Typography Lockup -->
+  <text x="332" y="74" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="44" font-weight="700" letter-spacing="-1.2" fill="#f0f6fc">July</text>
+  <line x1="464" y1="44" x2="464" y2="76" stroke="#30363d" stroke-width="1.25" />
+  <text x="482" y="72" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="24" font-weight="500" letter-spacing="2" fill="#8b949e">七月</text>
+  <text x="333" y="102" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="14.5" font-weight="400" letter-spacing="0.2" fill="#8b949e">面向 Wayland 桌面的 C++26 原生音乐播放器</text>
+
+  <!-- Subtle Monochrome Acoustic Hairline -->
+  <line x1="48" y1="154" x2="348" y2="154" stroke="url(#string-left)" stroke-width="1.35" />
+  <path d="M 348 154 C 364 154 370 144 384 144 C 398 144 406 164 420 164 C 434 164 442 144 456 144 C 470 144 476 154 492 154" fill="none" stroke="#c9d1d9" stroke-width="1.35" stroke-linecap="round" />
+  <line x1="492" y1="154" x2="792" y2="154" stroke="url(#string-right)" stroke-width="1.35" />
+</svg>

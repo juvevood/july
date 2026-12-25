@@ -1,0 +1,784 @@
+#include <doctest/doctest.h>
+#include <linux/input-event-codes.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+#include <utility>
+
+#include "app/view/draw.hpp"
+#include "ui/motion.hpp"
+#include "ui/shortcuts.hpp"
+#include "ui/text_edit.hpp"
+#include "ui/ui.hpp"
+
+using namespace july;
+using namespace july::ui;
+
+TEST_CASE("spring retargeting preserves velocity and handles long frame gaps") {
+    Spring s;
+    s.advance(1, 0.07, 0.28);
+    double value = s.value, velocity = s.velocity;
+    s.advance(0, 0, 0.28);
+    CHECK(s.value == value);
+    CHECK(s.velocity == velocity);
+    // Changing direction decelerates the old motion instead of immediately reversing it.
+    s.advance(0, 0.0001f, 0.28f);
+    CHECK(s.value > value);
+    CHECK(s.velocity > 0);
+    s.advance(0, 0.1f, 0.28f);
+    CHECK(s.velocity < 0);
+    s.advance(0, 10, 0.28f);
+    CHECK(s.value == doctest::Approx(0));
+    CHECK(s.velocity == doctest::Approx(0));
+
+    // Large targets (e.g. follower counts > 2^24 or listening seconds > 65536) advance cleanly by +1 and converge.
+    Spring large{51'098'000.0};
+    for (int i = 0; i < 120; ++i) {
+        large.advance(51'098'001.0, 1.0 / 60.0, 0.26);
+    }
+    CHECK(std::abs(large.value - 51'098'001.0) < 1e-4);
+    CHECK(std::abs(large.velocity) < 1e-3);
+}
+
+TEST_CASE("coalesced pointer events retain their endpoints and interrupted motion settles") {
+    text::Fonts fonts;
+    text::Shaper shaper(fonts);
+    Painter painter(shaper, fonts);
+    Theme theme;
+    Ui ui;
+    FrameInput input{.x = 180, .y = 25, .inside = true};
+    const Rect box{0, 0, 100, 50};
+    auto begin = [&](double now) {
+        painter.begin(1, 0, 0);
+        ui.begin(painter, theme, 200, 100, now, input);
+    };
+    SUBCASE("a tap between frames still responds, and reduced motion stops a return in flight") {
+        auto press = [&](double now) {
+            begin(now);
+            const auto it = ui.interact(1, box);
+            const auto feel = ui.feel(1, it);
+            ui.end();
+            input.consumed();
+            return feel.down;
+        };
+        input.actions = {{20, 25, BTN_LEFT, true}, {22, 25, BTN_LEFT, false}};
+        press(1);
+        REQUIRE(ui.animating());
+        CHECK(press(1.025) > 0);
+        theme.motion = 0;
+        CHECK(press(1.04) == 0);
+        CHECK_FALSE(ui.animating());
+    }
+    SUBCASE("a slider commits the release coordinate, even outside the widget or before later pointer motion") {
+        float value = 0;
+        input.actions = {{20, 25, BTN_LEFT, true}, {75, 25, BTN_LEFT, false}};
+        begin(1);
+        CHECK(ui.slider(1, box, value));
+        ui.end();
+        CHECK(value == doctest::Approx(0.75));
+        input.actions = {{20, 25, BTN_LEFT, true}};
+        input.left_down = true;
+        begin(2);
+        ui.slider(1, box, value);
+        ui.end();
+        input.actions = {{-15, 25, BTN_LEFT, false}};
+        input.left_down = false;
+        begin(2.01);
+        CHECK(ui.slider(1, box, value));
+        ui.end();
+        CHECK(value == 0);
+    }
+    SUBCASE("a quick drag or Shift-click selects through the release even if the pointer and modifier have since moved on") {
+        std::string text = "Mix 中文";
+        for (bool multiline : {false, true}) {
+            for (bool shift : {false, true}) {
+                const float from = shift ? 130.f : 6.f;
+                input.actions = {{.x = from, .y = 17, .button = BTN_LEFT, .press = true, .mods = shift ? wl::mod_shift : 0},
+                                 {.x = 130, .y = 17, .button = BTN_LEFT, .press = false}};
+                input.keys = {{.keysym = XKB_KEY_c, .mods = wl::mod_ctrl, .pressed = true}};
+                begin(1 + multiline * 2 + shift);
+                const Id field = 10 + multiline * 2 + shift;
+                if (multiline) {
+                    ui.text_area(field, {0, 0, 180, 80}, text, "");
+                } else {
+                    ui.text_box(field, {0, 0, 180, 36}, text, "");
+                }
+                ui.end();
+                CHECK(ui.copy == text);
+                ui.copy.reset();
+                input.consumed();
+            }
+        }
+    }
+    SUBCASE("an interrupted modal never brightens during dismissal") {
+        float alpha = 0;
+        begin(1);
+        ui.open_modal(180, 90, [&](Ui &u, Rect) {
+            alpha = u.painter().alpha();
+        });
+        ui.end();
+        begin(1.02);
+        ui.end();
+        const float at_close = alpha;
+        REQUIRE(at_close > 0);
+        ui.close_modal();
+        begin(1.08);
+        ui.end();
+        CHECK(alpha < at_close);
+        begin(1.2);
+        ui.end();
+        CHECK_FALSE(ui.animating());
+    }
+    SUBCASE("a new wheel tick after a stall does not borrow the stalled interval") {
+        auto scroll = [&](double now, float dy) {
+            input.x = 20;
+            input.scroll_y = dy;
+            input.wheel = dy != 0;
+            begin(now);
+            const float offset = ui.begin_scroll(1, box, 3'000'000);
+            ui.end_scroll();
+            ui.end();
+            return offset;
+        };
+        scroll(1, 600);
+        CHECK(scroll(2, -80) > 520);
+        CHECK(scroll(3, 0) == doctest::Approx(520));
+        ui.scroll_to(1, 2'000'000);
+        scroll(4, 200);
+        for (int i = 1; i <= 480; ++i) {
+            scroll(4 + i / 240., 0);
+        }
+        CHECK(ui.scroll_offset(1) == 2'000'200);
+        CHECK_FALSE(ui.animating());
+    }
+}
+
+TEST_CASE("lyric wave preserves cluster timing across wrapped rows") {
+    LyricLine line{.time = 1, .text = "春风来", .words = {{1000, 1200, 0, 9}}};
+    // More than one glyph may belong to one text cluster.
+    text::Shaped shaped{.glyphs = {{.x = 0, .cluster = 0}, {.x = 0.2f, .cluster = 0}, {.x = 1, .cluster = 3}, {.x = 2, .cluster = 6}}, .width = 3};
+    std::vector<Painter::Lift> whole, wrapped;
+    fill_lyric_wave(whole, shaped, line, line.text, 22, 1.85, 1);
+    fill_lyric_wave(wrapped, shaped, line, std::string_view(line.text).substr(6), 22, 1.85, 1);
+    REQUIRE(whole.size() == 3);
+    REQUIRE(wrapped.size() == 1);
+    CHECK(wrapped[0].from == 0);
+    CHECK(wrapped[0].dy == whole[2].dy);
+    CHECK(wrapped[0].scale == whole[2].scale);
+    CHECK(whole[2].dy > whole[0].dy);
+
+    fill_lyric_wave(wrapped, shaped, line, line.text, 22, 1.85, 0);
+    CHECK(wrapped.empty());
+}
+
+static wl::KeyEvent key(uint32_t sym, uint32_t mods = 0, std::string text = {}) {
+    return {.keysym = sym, .text = std::move(text), .mods = mods, .pressed = true};
+}
+
+TEST_CASE("word boundaries treat spaces, punctuation, latin and CJK runs separately") {
+    std::string s = "hello, 周杰伦 world";
+    CHECK(word_right(s, 0) == 5);         // "hello"
+    CHECK(word_right(s, 5) == 7);         // ", "
+    CHECK(word_right(s, 7) == 7 + 9 + 1); // "周杰伦 "
+    CHECK(word_left(s, s.size()) == 17);  // "world"
+    CHECK(word_left(s, 16) == 7);         // back over the space and "周杰伦"
+    CHECK(char_boundary(s, 8) == 7);      // inside 周
+}
+
+TEST_CASE("text edit keys") {
+    std::string text, copied;
+    TextEdit e;
+    e.apply(text, key(XKB_KEY_a, 0, "a"), copied);
+    e.insert(text, "周杰伦");
+    CHECK(text == "a周杰伦");
+    CHECK(e.cursor == text.size());
+    e.apply(text, key(XKB_KEY_BackSpace), copied);
+    CHECK(text == "a周杰");
+    e.apply(text, key(XKB_KEY_Left), copied);
+    e.apply(text, key(XKB_KEY_Left, wl::mod_shift), copied);
+    CHECK(e.selection(text) == "周");
+    CHECK(e.apply(text, key(XKB_KEY_x, wl::mod_ctrl), copied) == TextEdit::Key::copy);
+    CHECK(copied == "周");
+    CHECK(text == "a杰");
+    e.apply(text, key(XKB_KEY_a, wl::mod_ctrl), copied);
+    e.insert(text, "line\none");
+    CHECK(text == "line one");
+    e.apply(text, key(XKB_KEY_BackSpace, wl::mod_ctrl), copied);
+    CHECK(text == "line ");
+    CHECK(e.apply(text, key(XKB_KEY_Return), copied) == TextEdit::Key::submit);
+    CHECK(e.apply(text, key(XKB_KEY_v, wl::mod_ctrl), copied) == TextEdit::Key::paste);
+    CHECK(e.apply(text, key(XKB_KEY_F5), copied) == TextEdit::Key::ignored);
+    e.select_word("say 你好 now", 5);
+    CHECK(e.anchor == 4);
+    CHECK(e.cursor == 10);
+}
+
+TEST_CASE("multiline comments preserve pasted lines and Enter variants never submit") {
+    std::string text, copied;
+    TextEdit e;
+    e.insert(text, "第一行\r\n第二行🎵\r第三行", true);
+    CHECK(text == "第一行\n第二行🎵\n第三行");
+    for (uint32_t mods : {0u, uint32_t(wl::mod_ctrl), uint32_t(wl::mod_shift), uint32_t(wl::mod_ctrl | wl::mod_shift)}) {
+        CHECK(e.apply(text, key(XKB_KEY_Return, mods), copied, true) == TextEdit::Key::edited);
+    }
+    CHECK(text.ends_with("第三行\n\n\n\n"));
+    CHECK(e.apply(text, key(XKB_KEY_KP_Enter, wl::mod_ctrl), copied, true) == TextEdit::Key::edited);
+
+    std::string jar_text;
+    TextEdit jar_edit;
+    jar_edit.insert(jar_text, ".qishui.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc123\n", true);
+    CHECK(jar_text == ".qishui.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc123\n");
+
+    std::string single_line;
+    TextEdit single_edit;
+    single_edit.insert(single_line, "a\tb\nc", false);
+    CHECK(single_line == "a b c");
+}
+
+TEST_CASE("shortcut parsing, capture, symbol shift normalization, and single-key gating") {
+    const auto plus = parse_shortcut("+");
+    REQUIRE(plus.has_value());
+    CHECK(plus->keysym == XKB_KEY_plus);
+    CHECK(plus->mods == 0);
+    CHECK(format_shortcut(*plus, false) == "+");
+
+    const auto ctrl_plus = parse_shortcut("Ctrl++");
+    REQUIRE(ctrl_plus.has_value());
+    CHECK(ctrl_plus->keysym == XKB_KEY_plus);
+    CHECK(ctrl_plus->mods == wl::mod_ctrl);
+    CHECK(format_shortcut(*ctrl_plus, false) == "Ctrl++");
+
+    const auto prev = parse_shortcut("ctrl+left");
+    REQUIRE(prev.has_value());
+    CHECK(format_shortcut(*prev, false) == "Ctrl+Left");
+    CHECK(format_shortcut(*prev, true) == "Ctrl+←");
+    CHECK_FALSE(is_single_key(*prev));
+
+    // Shifted punctuation like '?' normalizes away Shift during capture and matching, while Shift+M stays distinct from M.
+    const auto q_cap = capture_shortcut({.keysym = XKB_KEY_question, .mods = wl::mod_shift, .pressed = true});
+    REQUIRE(q_cap.has_value());
+    CHECK(format_shortcut(*q_cap, false) == "?");
+    CHECK(matches_shortcut(*q_cap, {.keysym = XKB_KEY_question, .mods = wl::mod_shift, .pressed = true}, true));
+    CHECK_FALSE(matches_shortcut(*q_cap, {.keysym = XKB_KEY_question, .mods = wl::mod_shift, .pressed = true}, false));
+
+    const auto mute = parse_shortcut("M");
+    REQUIRE(mute.has_value());
+    CHECK(is_single_key(*mute));
+    // CapsLock uppercase letter without Shift still matches "M", whereas Shift+M does not.
+    CHECK(matches_shortcut(*mute, {.keysym = XKB_KEY_M, .mods = 0, .pressed = true}, true));
+    CHECK_FALSE(matches_shortcut(*mute, {.keysym = XKB_KEY_M, .mods = wl::mod_shift, .pressed = true}, true));
+    CHECK_FALSE(matches_shortcut(*mute, {.keysym = XKB_KEY_m, .mods = 0, .pressed = true}, false));
+
+    // Function keys stay active even when single-key shortcuts are disabled; keypad arrows normalize cleanly.
+    CHECK_FALSE(parse_shortcut("F4294967297"));
+    CHECK(parse_shortcut("F0011") == parse_shortcut("F11"));
+    const auto f11 = parse_shortcut("F11");
+    REQUIRE(f11.has_value());
+    CHECK_FALSE(is_single_key(*f11));
+    CHECK(matches_shortcut(*f11, {.keysym = XKB_KEY_F11, .mods = 0, .pressed = true}, false));
+    CHECK(matches_shortcut(*prev, {.keysym = XKB_KEY_KP_Left, .mods = wl::mod_ctrl, .pressed = true}, false));
+
+    // Non-ASCII uppercase letters (e.g. German Shift+Ä) normalize identically across capture, format, parse, and matching.
+    const auto a_umlaut = capture_shortcut({.keysym = XKB_KEY_Adiaeresis, .mods = wl::mod_shift, .pressed = true});
+    REQUIRE(a_umlaut.has_value());
+    const std::string saved_umlaut = format_shortcut(*a_umlaut, false);
+    const auto reparsed_umlaut = parse_shortcut(saved_umlaut);
+    REQUIRE(reparsed_umlaut.has_value());
+    CHECK(*reparsed_umlaut == *a_umlaut);
+    CHECK(matches_shortcut(*reparsed_umlaut, {.keysym = XKB_KEY_Adiaeresis, .mods = wl::mod_shift, .pressed = true}, true));
+    const auto upper_umlaut = parse_shortcut("Shift+Adiaeresis");
+    REQUIRE(upper_umlaut.has_value());
+    CHECK(*upper_umlaut == *a_umlaut);
+
+    // Structural navigation/selection keys are reserved; combinations with extra modifiers remain assignable.
+    CHECK(is_reserved_shortcut(*parse_shortcut("Alt+Left")));
+    CHECK(is_reserved_shortcut(*parse_shortcut("Alt+Right")));
+    CHECK(is_reserved_shortcut(*parse_shortcut("Ctrl+A")));
+    CHECK(is_reserved_shortcut(*parse_shortcut("Enter")));
+    CHECK_FALSE(is_reserved_shortcut(*parse_shortcut("Ctrl+Alt+Left")));
+    CHECK_FALSE(is_reserved_shortcut(*parse_shortcut("Ctrl+Shift+A")));
+    CHECK_FALSE(is_reserved_shortcut(*parse_shortcut("Ctrl+F")));
+
+    // Bare modifiers and Escape cannot be captured as bindings.
+    CHECK_FALSE(capture_shortcut({.keysym = XKB_KEY_Control_L, .mods = wl::mod_ctrl, .pressed = true}).has_value());
+    CHECK_FALSE(capture_shortcut({.keysym = XKB_KEY_Escape, .mods = 0, .pressed = true}).has_value());
+    CHECK_FALSE(parse_shortcut("NotAMod+A").has_value());
+
+    Config::Shortcuts sc;
+    CHECK(ShortcutMap::from(sc).search_hint == "/");
+    sc.single_key = false;
+    CHECK(ShortcutMap::from(sc).search_hint == "Ctrl+F");
+    sc.mute = "Ctrl+F";
+    CHECK(ShortcutMap::from(sc).search_hint == "Ctrl+K");
+    sc.stage = "Ctrl+K";
+    CHECK(ShortcutMap::from(sc).search_hint.empty());
+    sc.search = "Ctrl+K";
+    CHECK(ShortcutMap::from(sc).search_hint == "Ctrl+K");
+    sc.search.clear();
+    CHECK(ShortcutMap::from(sc).search_hint.empty());
+}
+
+TEST_CASE("context menu keyboard navigation skips separators, auto-scrolls, and yields to pointer motion") {
+    text::Fonts fonts;
+    text::Shaper shaper(fonts);
+    Painter painter(shaper, fonts);
+    painter.record(true);
+    std::string theme_errors;
+    Theme theme = Theme::from(Config{}, theme_errors);
+    theme.motion = 1.f;
+    Ui ui;
+    double now = 1.0;
+
+    auto step = [&](FrameInput in, float w = 420.f, float h = 320.f, double dt = 0.016) {
+        now += dt;
+        painter.begin(1.f, 0.f, 0.f);
+        ui.begin(painter, theme, w, h, now, in);
+        ui.end();
+    };
+    auto find_run = [&](std::string_view text) -> const Painter::Run * {
+        for (const auto &r : painter.runs()) {
+            if (!r.icon && r.text == text) {
+                return &r;
+            }
+        }
+        return nullptr;
+    };
+    auto highlighted_rows = [&] {
+        std::vector<float> ys;
+        for (const auto &p : painter.prims()) {
+            // Menu row highlights have item_h == 34 and no border (params[0] == 0).
+            if (p.info[0] == std::to_underlying(gfx::Kind::rect) && std::abs(p.rect[3] - 34.f) < 0.5f && p.params[0] == 0.f) {
+                ys.push_back(p.rect[1]);
+            }
+        }
+        return ys;
+    };
+
+    SUBCASE("Up/Down/Home/End skip leading, consecutive, and trailing separators and coexist with mouse hover") {
+        std::string triggered;
+        std::vector<MenuItem> items;
+        items.push_back({}); // leading separator
+        items.push_back({"play", "Play now", [&] {
+                             triggered = "play";
+                         }});
+        items.push_back({}); // consecutive separators
+        items.push_back({});
+        items.push_back({"heart", "Save to library", [&] {
+                             triggered = "save";
+                         }});
+        items.push_back({"trash", "Remove",
+                         [&] {
+                             triggered = "remove";
+                         },
+                         true});
+        items.push_back({}); // trailing separator
+
+        ui.open_menu(60.f, 40.f, std::move(items));
+        step({}, 420.f, 320.f, 0.25);
+        REQUIRE(ui.menu_open());
+        CHECK(highlighted_rows().empty());
+
+        const auto *play_run = find_run("Play now");
+        const auto *save_run = find_run("Save to library");
+        const auto *rem_run = find_run("Remove");
+        REQUIRE(play_run != nullptr);
+        REQUIRE(save_run != nullptr);
+        REQUIRE(rem_run != nullptr);
+        const float play_y = play_run->box.y, save_y = save_run->box.y, rem_y = rem_run->box.y;
+
+        // First Down skips leading separator onto "Play now"; second Down skips double separator onto "Save to library".
+        FrameInput in;
+        in.keys = {key(XKB_KEY_Down)};
+        step(in);
+        REQUIRE(highlighted_rows().size() == 1);
+        CHECK(std::abs(highlighted_rows()[0] - play_y) < 12.f);
+
+        in.keys = {key(XKB_KEY_Down)};
+        step(in);
+        REQUIRE(highlighted_rows().size() == 1);
+        CHECK(std::abs(highlighted_rows()[0] - save_y) < 12.f);
+
+        // End jumps to "Remove" (skipping trailing separator); another Down wraps to "Play now"; Up wraps back to "Remove".
+        in.keys = {key(XKB_KEY_End)};
+        step(in);
+        REQUIRE(highlighted_rows().size() == 1);
+        CHECK(std::abs(highlighted_rows()[0] - rem_y) < 12.f);
+
+        in.keys = {key(XKB_KEY_Down)};
+        step(in);
+        REQUIRE(highlighted_rows().size() == 1);
+        CHECK(std::abs(highlighted_rows()[0] - play_y) < 12.f);
+
+        in.keys = {key(XKB_KEY_Up)};
+        step(in);
+        REQUIRE(highlighted_rows().size() == 1);
+        CHECK(std::abs(highlighted_rows()[0] - rem_y) < 12.f);
+
+        in.keys = {key(XKB_KEY_Home)};
+        step(in);
+        REQUIRE(highlighted_rows().size() == 1);
+        CHECK(std::abs(highlighted_rows()[0] - play_y) < 12.f);
+
+        // Pointer motion inside the menu clears keyboard selection immediately, then eases in hover on the pointed row.
+        const float hx = save_run->box.x + 20.f, hy = save_run->box.y + save_run->box.h * 0.5f;
+        step({.x = hx, .y = hy, .inside = true}, 420.f, 320.f, 0.016);
+        CHECK(highlighted_rows().empty());
+        CHECK(ui.animating());
+        step({.x = hx, .y = hy, .inside = true}, 420.f, 320.f, 0.12);
+        REQUIRE(highlighted_rows().size() == 1);
+        CHECK(std::abs(highlighted_rows()[0] - save_y) < 12.f);
+
+        // Stationary pointer over "Save to library" does not fight with End + KP_Enter activating "Remove".
+        FrameInput stationary_key{.x = hx, .y = hy, .inside = true};
+        stationary_key.keys = {key(XKB_KEY_End)};
+        step(stationary_key);
+        REQUIRE(highlighted_rows().size() == 1);
+        CHECK(std::abs(highlighted_rows()[0] - rem_y) < 12.f);
+
+        stationary_key.keys = {key(XKB_KEY_KP_Enter)};
+        step(stationary_key);
+        CHECK(triggered == "remove");
+        CHECK_FALSE(ui.menu_open());
+    }
+
+    SUBCASE("keyboard navigation auto-scrolls tall menus and activates offscreen items") {
+        int picked = -1;
+        std::vector<MenuItem> tall;
+        for (int i = 0; i < 14; ++i) {
+            if (i == 7) {
+                tall.push_back({});
+            }
+            tall.push_back({"music", "Item " + std::to_string(i), [&, i] {
+                                picked = i;
+                            }});
+        }
+        ui.open_menu(40.f, 20.f, std::move(tall));
+        step({}, 360.f, 180.f, 0.25);
+        CHECK(ui.scroll_offset(ui.id("menu-scroll")) == doctest::Approx(0.f));
+        CHECK(find_run("Item 13") == nullptr);
+
+        FrameInput in;
+        in.keys = {key(XKB_KEY_End)};
+        step(in, 360.f, 180.f);
+        CHECK(ui.scroll_offset(ui.id("menu-scroll")) > 100.f);
+        REQUIRE(find_run("Item 13") != nullptr);
+
+        in.keys = {key(XKB_KEY_Return)};
+        step(in, 360.f, 180.f);
+        CHECK(picked == 13);
+        CHECK_FALSE(ui.menu_open());
+    }
+}
+
+TEST_CASE("confirm dialog keyboard focus ring gating and critically-damped wheel scroll spring") {
+    text::Fonts fonts;
+    text::Shaper shaper(fonts);
+    Painter painter(shaper, fonts);
+    painter.record(true);
+    std::string theme_errors;
+    Theme theme = Theme::from(Config{}, theme_errors);
+    theme.motion = 1.f;
+    Ui ui;
+    double now = 1.0;
+
+    auto count_focus_rings = [&] {
+        int rings = 0;
+        for (const auto &p : painter.prims()) {
+            if (p.info[0] == std::to_underlying(gfx::Kind::rect) && p.color[3] == 0.f && std::abs(p.params[0] - 1.5f) < 0.1f) {
+                ++rings;
+            }
+        }
+        return rings;
+    };
+
+    // 1. Confirm dialog draws :focus-visible ring only after Tab/Left/Right, never on open or mouse press.
+    bool confirmed = false;
+    auto open_confirm = [&] {
+        confirmed = false;
+        ui.confirm("Delete playlist?", "Are you sure you want to permanently delete this playlist?", "Delete", "trash", [&] {
+            confirmed = true;
+        });
+    };
+    open_confirm();
+    {
+        FrameInput in{};
+        now += 0.3;
+        painter.begin(1.f, 0.f, 0.f);
+        ui.begin(painter, theme, 640.f, 480.f, now, in);
+        ui.end();
+    }
+    REQUIRE(ui.modal_open());
+    CHECK(count_focus_rings() == 0);
+
+    // Tab focuses Cancel (showing 1.5px ring); Return cancels without running on_confirm.
+    {
+        FrameInput in{};
+        in.keys = {key(XKB_KEY_Tab)};
+        now += 0.016;
+        painter.begin(1.f, 0.f, 0.f);
+        ui.begin(painter, theme, 640.f, 480.f, now, in);
+        ui.end();
+    }
+    CHECK(count_focus_rings() == 1);
+    {
+        FrameInput in{};
+        in.keys = {key(XKB_KEY_Return)};
+        now += 0.016;
+        painter.begin(1.f, 0.f, 0.f);
+        ui.begin(painter, theme, 640.f, 480.f, now, in);
+        ui.end();
+    }
+    CHECK_FALSE(ui.modal_open());
+    CHECK_FALSE(confirmed);
+
+    // Reopen: Tab -> Cancel, Right -> Delete, mouse press inside panel clears ring, Left + Right restores Delete, Return confirms.
+    open_confirm();
+    {
+        FrameInput in{};
+        in.keys = {key(XKB_KEY_Tab), key(XKB_KEY_Right)};
+        now += 0.3;
+        painter.begin(1.f, 0.f, 0.f);
+        ui.begin(painter, theme, 640.f, 480.f, now, in);
+        ui.end();
+    }
+    CHECK(count_focus_rings() == 1);
+    {
+        FrameInput press{.x = 320.f, .y = 240.f, .inside = true, .left_down = true};
+        press.actions = {{.x = 320.f, .y = 240.f, .button = BTN_LEFT, .press = true}};
+        now += 0.016;
+        painter.begin(1.f, 0.f, 0.f);
+        ui.begin(painter, theme, 640.f, 480.f, now, press);
+        ui.end();
+    }
+    CHECK(count_focus_rings() == 0);
+    {
+        FrameInput confirm_keys{};
+        confirm_keys.keys = {key(XKB_KEY_Right), key(XKB_KEY_Return)};
+        now += 0.016;
+        painter.begin(1.f, 0.f, 0.f);
+        ui.begin(painter, theme, 640.f, 480.f, now, confirm_keys);
+        ui.end();
+    }
+    CHECK_FALSE(ui.modal_open());
+    CHECK(confirmed);
+
+    // 2. Wheel scroll critically-damped spring accelerates smoothly from zero velocity without overshoot.
+    Ui scroll_ui;
+    double t = 1.0;
+    auto scroll_frame = [&](float wheel_dy, double dt) {
+        t += dt;
+        FrameInput in{.x = 50.f, .y = 50.f, .inside = true, .scroll_y = wheel_dy, .wheel = wheel_dy != 0.f};
+        painter.begin(1.f, 0.f, 0.f);
+        scroll_ui.begin(painter, theme, 200.f, 200.f, t, in);
+        const float off = scroll_ui.begin_scroll(scroll_ui.id("list"), {0.f, 0.f, 200.f, 200.f}, 2000.f);
+        scroll_ui.end_scroll();
+        scroll_ui.end();
+        return off;
+    };
+    const float f1 = scroll_frame(240.f, 0.016);
+    const float f2 = scroll_frame(0.f, 0.016);
+    CHECK(f1 > 0.f);
+    CHECK(f2 - f1 > f1); // smooth C1 acceleration from rest, rather than frame-1 exponential velocity spike
+    float prev_off = f2;
+    for (int i = 0; i < 40; ++i) {
+        const float cur = scroll_frame(0.f, 0.016);
+        CHECK(cur >= prev_off - 1e-4f);
+        CHECK(cur <= 240.f + 1e-4f);
+        prev_off = cur;
+    }
+    CHECK(prev_off == doctest::Approx(240.f));
+}
+
+TEST_CASE("tooltips refresh text in place, honour immediate mode, and keyed toasts replace without stacking") {
+    text::Fonts fonts;
+    text::Shaper shaper(fonts);
+    Painter painter(shaper, fonts);
+    painter.record(true);
+    std::string theme_errors;
+    Theme theme = Theme::from(Config{}, theme_errors);
+    theme.motion = 0.f;
+    Ui ui;
+    double now = 1.0;
+
+    auto drew_text = [&](std::string_view s) {
+        return std::ranges::any_of(painter.runs(), [&](const Painter::Run &r) {
+            return !r.icon && r.text == s && r.alpha > 0.5f;
+        });
+    };
+    auto count_text = [&](std::string_view s) {
+        return std::ranges::count_if(painter.runs(), [&](const Painter::Run &r) {
+            return !r.icon && r.text == s && r.alpha > 0.5f;
+        });
+    };
+
+    const Rect btn{100.f, 200.f, 32.f, 32.f};
+    auto tip_frame = [&](Id id, std::string_view text, bool immediate, double dt) {
+        now += dt;
+        FrameInput in{.x = btn.x + 16.f, .y = btn.y + 16.f, .inside = true};
+        painter.begin(1.f, 0.f, 0.f);
+        ui.begin(painter, theme, 640.f, 480.f, now, in);
+        if (!text.empty()) {
+            ui.tooltip(id, btn, text, immediate);
+        }
+        ui.end();
+    };
+
+    // 1. Live text update on the same hovered id (e.g. play mode, mute, sleep countdown).
+    const Id mode_id = ui.id("mode");
+    tip_frame(mode_id, "Repeat all", false, 0.016);
+    CHECK_FALSE(drew_text("Repeat all"));
+    tip_frame(mode_id, "Repeat all", false, 0.65);
+    CHECK(drew_text("Repeat all"));
+    tip_frame(mode_id, "Repeat one", false, 0.016);
+    CHECK(drew_text("Repeat one"));
+    CHECK_FALSE(drew_text("Repeat all"));
+
+    // 2. Immediate mode bypasses the 0.6s hover delay on a fresh widget.
+    tip_frame(0, {}, false, 1.0); // let previous tooltip clear and cool down past 0.4s
+    const Id fresh_id = ui.id("fresh-mode");
+    tip_frame(fresh_id, "Shuffle", true, 0.016);
+    CHECK(drew_text("Shuffle"));
+
+    // 3. Keyed toasts replace in place without stacking or evicting unrelated toasts, and duplicate unkeyed toasts dedupe.
+    ui.toast("Network error", "circle-alert", true);
+    ui.replace_toast("sleep", "Sleep timer set for 15 min", "clock");
+    ui.replace_toast("sleep", "Sleep timer set for 30 min", "clock");
+    ui.replace_toast("sleep", "Sleep timer cancelled", "clock");
+    ui.toast("Copied to clipboard", "copy");
+    ui.toast("Copied to clipboard", "copy");
+    tip_frame(0, {}, false, 0.016);
+    CHECK(drew_text("Network error"));
+    CHECK(drew_text("Sleep timer cancelled"));
+    CHECK_FALSE(drew_text("Sleep timer set for 15 min"));
+    CHECK_FALSE(drew_text("Sleep timer set for 30 min"));
+    CHECK(count_text("Copied to clipboard") == 1);
+}
+
+TEST_CASE("same-frame button click keeps focus granted to a newly opened modal editor while outside press still blurs") {
+    text::Fonts fonts;
+    text::Shaper shaper(fonts);
+    Painter painter(shaper, fonts);
+    std::string theme_errors;
+    Theme theme = Theme::from(Config{}, theme_errors);
+    Ui ui;
+    double now = 1.0;
+
+    std::string name;
+    bool focus_pending = false;
+    Id field_id = 0, scroll_id = 0;
+    const Rect trigger{40.f, 40.f, 26.f, 26.f};
+
+    auto frame = [&](FrameInput &in) {
+        now += 0.016;
+        painter.begin(1.f, 0.f, 0.f);
+        ui.begin(painter, theme, 640.f, 480.f, now, in);
+        if (ui.icon_button(ui.id("new-local-playlist"), trigger, "plus", 15, false, "New local playlist")) {
+            name.clear();
+            focus_pending = true;
+            ui.open_modal(400.f, 220.f, [&](Ui &u, Rect r) {
+                field_id = u.id("local-playlist-name");
+                if (std::exchange(focus_pending, false)) {
+                    u.focus = field_id;
+                }
+                scroll_id = u.id("playlist-editor");
+                const float off = u.begin_scroll(scroll_id, r, 900);
+                u.text_box(field_id, {r.x, r.y + 66.f - off, r.w, 38.f}, name, "Playlist name");
+                u.end_scroll();
+            });
+        }
+        ui.end();
+    };
+
+    // Quick click: press and release arrive in the same frame; modal editor must retain focus.
+    {
+        FrameInput in{.x = trigger.x + 13.f, .y = trigger.y + 13.f, .inside = true};
+        in.actions.push_back({.x = in.x, .y = in.y, .button = BTN_LEFT, .press = true});
+        in.actions.push_back({.x = in.x, .y = in.y, .button = BTN_LEFT, .press = false});
+        frame(in);
+    }
+    REQUIRE(ui.modal_open());
+    REQUIRE(field_id != 0);
+    CHECK(ui.focus == field_id);
+
+    // Subsequent text commit lands in the editor without requiring a second click.
+    {
+        FrameInput in{};
+        in.commit = "Quick playlist";
+        frame(in);
+    }
+    CHECK(name == "Quick playlist");
+    CHECK(ui.focus == field_id);
+
+    theme.motion = 0;
+    auto press = [&](uint32_t sym) {
+        FrameInput in{.keys = {key(sym)}};
+        frame(in);
+        return ui.scroll_offset(scroll_id);
+    };
+    // End belongs to the editor until the focus moves out.
+    CHECK(press(XKB_KEY_End) == 0);
+
+    // Clicking empty space inside the modal panel still blurs the previously focused text box.
+    {
+        FrameInput in{.x = 320.f, .y = 160.f, .inside = true};
+        in.actions.push_back({.x = in.x, .y = in.y, .button = BTN_LEFT, .press = true});
+        in.actions.push_back({.x = in.x, .y = in.y, .button = BTN_LEFT, .press = false});
+        frame(in);
+    }
+    CHECK(ui.modal_open());
+    CHECK(ui.focus == 0);
+    const float page = press(XKB_KEY_Page_Down);
+    CHECK(page > 0);
+    CHECK(press(XKB_KEY_End) > page);
+    CHECK(press(XKB_KEY_Home) == 0);
+}
+
+TEST_CASE("skeletons share one window-space shimmer band invariant to origin and scale") {
+    text::Fonts fonts;
+    text::Shaper shaper(fonts);
+    Painter painter(shaper, fonts);
+    std::string theme_errors;
+    Theme theme = Theme::from(Config{}, theme_errors);
+    Ui ui;
+    FrameInput input;
+
+    auto draw_pair = [&](float scale, float ox, float oy, double now) {
+        painter.begin(scale, ox, oy);
+        ui.begin(painter, theme, 1000.f, 600.f, now, input);
+        ui.skeleton({40.f, 60.f, 160.f, 160.f}, 10.f);
+        ui.skeleton({420.f, 300.f, 320.f, 12.f}, 6.f);
+        ui.end();
+        return std::vector<gfx::Prim>(painter.prims().begin(), painter.prims().end());
+    };
+
+    const auto at_t0 = draw_pair(1.f, 0.f, 0.f, 0.4);
+    REQUIRE(at_t0.size() == 2);
+    CHECK(ui.animating());
+    CHECK(at_t0[0].info[0] == static_cast<uint32_t>(gfx::Kind::rect));
+    CHECK((at_t0[0].info[2] & gfx::flag_shimmer) != 0u);
+    CHECK(at_t0[0].info[2] == at_t0[1].info[2]);
+    // Both skeletons emit identical band parameters despite different positions and sizes.
+    CHECK(at_t0[0].params == at_t0[1].params);
+
+    // Advancing time moves the shared band across the window.
+    const auto at_t1 = draw_pair(1.f, 0.f, 0.f, 0.7);
+    REQUIRE(at_t1.size() == 2);
+    CHECK(at_t1[0].params == at_t1[1].params);
+    CHECK(at_t1[0].params[2] > at_t0[0].params[2]);
+
+    // Evaluating the shader coordinate at the same logical point stays invariant under CSD origin offset and DPI scale.
+    const auto scaled = draw_pair(1.5f, 24.f, 18.f, 0.4);
+    REQUIRE(scaled.size() == 2);
+    auto band_coord = [](const gfx::Prim &p, float lx, float ly, float scale, float ox, float oy) {
+        const float vx = (lx + ox) * scale, vy = (ly + oy) * scale;
+        return vx * p.params[0] + vy * p.params[1] - p.params[2];
+    };
+    CHECK(band_coord(scaled[0], 500.f, 310.f, 1.5f, 24.f, 18.f) == doctest::Approx(band_coord(at_t0[0], 500.f, 310.f, 1.f, 0.f, 0.f)));
+
+    // Reduced motion draws static rects without requesting continuous frames.
+    theme.motion = 0.f;
+    const auto still = draw_pair(1.f, 0.f, 0.f, 0.4);
+    REQUIRE(still.size() == 2);
+    CHECK_FALSE(ui.animating());
+    CHECK((still[0].info[2] & gfx::flag_shimmer) == 0u);
+    CHECK(still[0].color == still[1].color);
+}
