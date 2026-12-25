@@ -39,5 +39,6 @@ jobs:
           file: .github/ci/Dockerfile
           push: true
           tags: ghcr.io/juvevood/july-ci:latest
+          labels: org.opencontainers.image.source=https://github.com/juvevood/july
           cache-from: type=gha
           cache-to: type=gha,mode=max
