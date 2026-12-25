@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.17](https://github.com/juvevood/july/compare/v0.1.16...v0.1.17) (2026-12-25)
+
+
+### Bug Fixes
+
+* resolve bundled FFmpeg libraries with absolute Nix install paths ([#10](https://github.com/juvevood/july/issues/10)) ([e3513ce](https://github.com/juvevood/july/commit/e3513cebf8f26fda1fbdf0372d648111e890319e))
+
 ## [0.1.16](https://github.com/juvevood/july/compare/v0.1.15...v0.1.16) (2026-12-25)
 
 ### Lyrics
