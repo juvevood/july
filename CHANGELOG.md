@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.15](https://github.com/juvevood/july/compare/v0.1.14...v0.1.15) (2026-12-25)
+
+
+### Bug Fixes
+
+* build font filters with GCC 16 and check Linux packaging on PRs ([#4](https://github.com/juvevood/july/issues/4)) ([7c74650](https://github.com/juvevood/july/commit/7c7465039da61fa2a25ce3162903e9d861f2e254))
+
 ## [0.1.14](https://github.com/juvevood/july/compare/v0.1.13...v0.1.14) (2026-12-25)
 
 
