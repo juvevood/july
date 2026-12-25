@@ -47,6 +47,7 @@ namespace july {
         std::move_only_function<void(std::string_view url, uint32_t px, bool logical)> prefetch_image;
         Store *store = nullptr; // incremental SQLite persistence (optional in isolated unit tests)
         std::vector<Notice> notices;
+        std::string_view amll_url, lrclib_url;
 
         Provider &provider(Source source, std::string_view instance = {}) const {
             return providers.get(source, instance);

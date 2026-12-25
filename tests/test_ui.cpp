@@ -170,6 +170,29 @@ TEST_CASE("lyric wave preserves cluster timing across wrapped rows") {
     CHECK(wrapped.empty());
 }
 
+TEST_CASE("lyric ink follows syllable boundaries across pauses, wrapping and backwards seeks without motion") {
+    LyricLine line{.time = 1, .text = "甲乙丙", .words = {{1000, 600, 0, 6}, {2300, 500, 6, 9}}};
+    text::Shaped shaped{.glyphs = {{.x = 0, .cluster = 0}, {.x = 1, .cluster = 3}, {.x = 2, .cluster = 6}}, .width = 3};
+    const LyricInk ink{{0, 0, 0, 0.5f}, {1, 0, 0, 1}, {0, 1, 0, 1}, 3};
+    std::vector<Painter::Lift> row;
+    const auto tail = std::string_view(line.text).substr(3);
+    fill_lyric_wave(row, shaped, line, tail, 30, 2.1, 0, ink);
+    REQUIRE(row.size() == 2);
+    CHECK(row[0].ink == ink.sung);
+    CHECK(row[1].ink == ink.pending);
+    fill_lyric_wave(row, shaped, line, tail, 30, 2.5, 0, ink);
+    CHECK(row[1].ink == ink.active);
+    fill_lyric_wave(row, shaped, line, tail, 30, 1.45, 0, ink);
+    CHECK(row[0].ink == ink.active);
+    CHECK(row[1].ink == ink.pending);
+    line.words.clear();
+    fill_lyric_wave(row, shaped, line, tail, 30, 1.45, 0, ink);
+    CHECK(row[0].ink == ink.pending);
+    fill_lyric_wave(row, shaped, line, tail, 30, 2.5, 0, ink);
+    CHECK(row[0].ink == ink.active);
+    CHECK(row[1].ink == ink.pending);
+}
+
 static wl::KeyEvent key(uint32_t sym, uint32_t mods = 0, std::string text = {}) {
     return {.keysym = sym, .text = std::move(text), .mods = mods, .pressed = true};
 }

@@ -54,7 +54,9 @@ namespace july {
               [&images = d.images](std::string_view url, uint32_t px, bool logical) {
                   images.prefetch(url, logical ? static_cast<uint32_t>(Images::tier(static_cast<float>(px) * images.scale())) : px);
               },
-          .store = d.store},
+          .store = d.store,
+          .amll_url = d.silent ? "" : "https://amlldb.bikonoo.com",
+          .lrclib_url = d.silent ? "" : "https://lrclib.net"},
       images(d.images),
       pins(env, d.silent),
       playback(env, d.player, d.silent, saved),
@@ -397,7 +399,6 @@ namespace july {
 
     void Shell::draw(ui::Ui &ui, Rect area, const ui::Theme &stage_theme) {
         stage_theme_ = &stage_theme;
-        const auto &t = ui.theme();
         sync_frame(ui);
         if (pending_import_ && !ui.modal_open()) {
             auto req = std::move(*pending_import_);
@@ -431,20 +432,14 @@ namespace july {
         Rect stage_page{side.x + metrics::shell_gap, area.y, area.right() - side.x - metrics::shell_gap, area.h};
         const float wide = stage.fit(ui, stage_page);
         if (up > 0) {
-            UseTheme on_stage(ui, stage_theme);
             ui::Enabled live(ui, stage.open(), 1.f);
             stage.draw(ui, {0, 0, ui.width, ui.height}, strip, stage_page, up, wide);
         }
-        {
-            // The panel and the player take the stage's colours as it comes up.
-            const ui::Theme over = t.mix(stage_theme, up);
-            UseTheme use(ui, over);
-            if (slot.w > 0) {
-                panel.draw(ui, slot, up);
-            }
-            bar.draw(ui, strip, up, up > 0 ? stage.chrome() : 1.f);
-            stage.art(ui, strip, stage_page, up, wide);
+        if (slot.w > 0) {
+            panel.draw(ui, slot, up);
         }
+        bar.draw(ui, strip, up, up > 0 ? stage.chrome() : 1.f);
+        stage.art(ui, strip, stage_page, up, wide);
         keys(ui);
         images.end_frame();
     }

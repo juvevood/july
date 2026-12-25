@@ -8,6 +8,7 @@ RUN pacman -Syu --noconfirm --needed \
       curl \
       dbus \
       doctest \
+      expat \
       flac \
       fontconfig \
       freetype2 \

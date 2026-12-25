@@ -167,6 +167,8 @@ add_library(
     src/app/store.cpp
     src/app/model/playback.cpp
     src/app/model/matcher.cpp
+    src/app/model/lyric_services.cpp
+    src/app/model/lyric_align.cpp
     src/app/model/local_playlists.cpp
     src/app/model/pins.cpp
     src/app/model/library.cpp
@@ -177,7 +179,7 @@ add_library(
     src/app/model/accounts.cpp
     src/app/model/updates.cpp)
 set_source_files_properties(src/app/model/updates.cpp PROPERTIES COMPILE_DEFINITIONS "JULY_VERSION=\"${PROJECT_VERSION}\"")
-target_link_libraries(july_model PUBLIC july_base PkgConfig::SDBUS glaze PRIVATE PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
+target_link_libraries(july_model PUBLIC july_base PkgConfig::SDBUS glaze PRIVATE PkgConfig::EXPAT PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
 
 add_library(
     july_lib STATIC
@@ -290,8 +292,8 @@ if(BUILD_TESTING)
     if(JULY_TEST_GRAPHICS)
         add_executable(july_gfx_tests tests/test_gfx.cpp tests/test_view.cpp)
         target_link_libraries(july_gfx_tests PRIVATE july_lib july_test_main)
-        find_program(JULY_KWIN_WAYLAND kwin_wayland REQUIRED)
-        add_test(NAME graphics COMMAND sh ${CMAKE_SOURCE_DIR}/tests/test_gfx.sh $<TARGET_FILE:july_gfx_tests> ${JULY_KWIN_WAYLAND})
-        set_tests_properties(graphics PROPERTIES TIMEOUT 120)
+        add_test(NAME graphics COMMAND july_gfx_tests)
+        set_tests_properties(graphics PROPERTIES TIMEOUT 120
+            ENVIRONMENT "JULY_VALIDATION=1;VK_LAYER_VALIDATE_SYNC=1;NO_PROXY=127.0.0.1;no_proxy=127.0.0.1")
     endif()
 endif()

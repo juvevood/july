@@ -32,7 +32,7 @@ namespace july {
         DesktopSnap lyrics_snap, island_snap;
         bool lyrics_locked = false;
         bool lyrics_enabled = false, lyrics_island = false;
-        LyricAux lyrics_aux = LyricAux::translation;
+        LyricAux lyrics_aux = LyricAux::none;
         std::string notified_version{};
     };
 

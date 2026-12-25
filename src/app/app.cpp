@@ -900,14 +900,21 @@ namespace july {
     void App::titlebar(ui::Rect bar, float stage) {
         auto &p = text_->painter;
         auto &ui = main_.ui;
-        ui::Theme mixed = frame_theme_.mix(stage_theme_, stage);
-        const auto &saved = ui.use_theme(mixed);
-        const auto &t = mixed;
+        const auto &t = ui.theme();
         ui::Rect r = bar;
         const float side_w = shell_.sidebar_width(ui, bar.w);
         const float shown = std::clamp(1.f - stage * 2.5f, 0.f, 1.f);
+        const float active = ui.anim(ui.id("win-act"), window_->activated() ? 1.f : 0.f, ui::pace::steady);
+        const ui::Rect mark = ui::cut_left(r, side_w);
+        const float labels = std::clamp((side_w - metrics::rail_w) / (metrics::sidebar_w - metrics::rail_w), 0.f, 1.f);
+        const float icon_cx = mark.x + std::lerp(side_w * 0.5f, metrics::sidebar_icon_cx, labels);
+        p.icon("july", {icon_cx - 10, bar.y + (bar.h - 20) / 2, 20, 20}, t.accent.with_alpha(shown));
+        if (shown * labels > 0.01f) {
+            const auto brand_style = t.style(ui::type::lead, t.text_dim.mix(t.text, active).with_alpha(shown * labels), text::semibold);
+            const float avail = std::max(0.f, mark.right() - (mark.x + metrics::sidebar_text_x) - 8);
+            p.text_in({mark.x + metrics::sidebar_text_x, bar.y, avail, bar.h}, "July", brand_style);
+        }
         if (window_->client_side() && !window_->fullscreen()) {
-            const float active = ui.anim(ui.id("win-act"), window_->activated() ? 1.f : 0.f, ui::pace::steady);
             ui::Rect ctl = ui::cut_right(r, 3 * 36 + 2 * 4 + 24);
             if (shown > 0.01f) {
                 p.rect({ctl.x + 6, bar.y + (bar.h - 16) / 2, 1, 16}, t.line(0.9f * shown));
@@ -922,21 +929,10 @@ namespace july {
             if (window_button(ui.id("win-close"), {x + 80, y, 36, 30}, "x", 16, true, active)) {
                 handle_close();
             }
-            const ui::Rect mark = ui::cut_left(r, side_w);
-            const float labels = std::clamp((side_w - metrics::rail_w) / (metrics::sidebar_w - metrics::rail_w), 0.f, 1.f);
-            const float icon_cx = mark.x + std::lerp(side_w * 0.5f, metrics::sidebar_icon_cx, labels);
-            p.icon("july", {icon_cx - 10, bar.y + (bar.h - 20) / 2, 20, 20}, t.accent.with_alpha(shown));
-            if (shown * labels > 0.01f) {
-                const auto brand_style = t.style(ui::type::lead, t.text_dim.mix(t.text, active).with_alpha(shown * labels), text::semibold);
-                const float avail = std::max(0.f, mark.right() - (mark.x + metrics::sidebar_text_x) - 8);
-                p.text_in({mark.x + metrics::sidebar_text_x, bar.y, avail, bar.h}, "July", brand_style);
-            }
         } else {
-            ui::cut_left(r, side_w);
             ui::cut_right(r, metrics::shell_gap);
         }
         shell_.chrome.top_bar(ui, r, side_w + (bar.w - side_w - metrics::shell_gap) * 0.5f);
-        ui.use_theme(saved);
     }
 
     bool App::window_button(ui::Id id, ui::Rect r, std::string_view icon, float size, bool close, float active) {

@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -282,7 +283,7 @@ namespace july {
         }
         void adjust_lyric_offset(int delta_ms);
         void reset_lyric_offset();
-        void apply_lyric_candidate(const Track &candidate, std::vector<LyricLine> lines);
+        void apply_lyric_candidate(const Track &candidate, std::vector<LyricLine> lines, std::string_view service = {});
         void reset_lyric_candidate();
         // The line sung at the song time, or nullptr; nothing while the lyrics on hand are another song's.
         const LyricLine *line_at(const Track &track, double song_seconds) const;
@@ -404,6 +405,13 @@ namespace july {
         uint64_t lyrics_serial_ = 0;
         Loop::TimerId lyrics_reveal_timer_ = 0;
         Task<void> lyrics_task_;
+        void schedule_alignment();
+        Loop::TimerId alignment_timer_ = 0;
+        std::weak_ptr<audio::Spool> alignment_spool_;
+        std::optional<crypto::Aes128Key> alignment_key_;
+        std::jthread alignment_worker_;
+        std::shared_ptr<int> alignment_token_;
+        bool aligned_ = false;
 
         std::vector<Track> recent_; // newest first, at most 200 across all platforms
         SourceMap<std::vector<Track>> history_;

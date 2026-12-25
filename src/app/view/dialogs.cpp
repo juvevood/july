@@ -1400,10 +1400,11 @@ namespace july {
                 ui.cursor = wl::Cursor::pointer;
             }
             const float hot = ui.anim(rid, it.hovered ? 1.f : 0.f, pace::quick);
+            const bool chosen = playback_.has_custom_lyric_candidate();
+            const auto &source = playback_.lyric_candidate_source();
+            const bool matches = cand.service.empty() ? source == source_id(cand.track.source, cand.track.instance) : source == cand.service;
             const bool active = playback_.is_current(state->target) &&
-                                (playback_.has_custom_lyric_candidate() ? (playback_.lyric_candidate_source() == source_id(cand.track.source, cand.track.instance) &&
-                                                                           playback_.lyric_candidate_track() == cand.track.id)
-                                                                        : same(cand.track, state->target));
+                                (chosen ? matches && playback_.lyric_candidate_track() == cand.track.id : cand.service.empty() && same(cand.track, state->target));
             if (hot > 0 || active) {
                 p.rect(rr.inset(0, 2), active ? t.accent.with_alpha(0.08f + 0.04f * hot) : t.fill(0.85f * hot), t.radius_s());
             }
@@ -1413,7 +1414,7 @@ namespace july {
 
             const float tx = art.right() + 12;
             const float tw = std::max(0.f, rr.right() - 10 - tx);
-            const std::string_view src_name = july::tr(env_.source_name(cand.track.source, cand.track.instance));
+            const auto src_name = cand.service.empty() ? july::tr(env_.source_name(cand.track.source, cand.track.instance)) : cand.service;
             const auto name_st = t.style(type::body, t.text, text::medium);
             float x = tx + p.text(tx, rr.y + 24, src_name, name_st, tw) + 8;
 
@@ -1432,9 +1433,6 @@ namespace july {
             }
             if (cand.word_timed) {
                 draw_pill(july::tr("Word-timed"), !active);
-            }
-            if (cand.has_translation) {
-                draw_pill(july::tr("Translation"), false);
             }
             if (cand.has_romanization) {
                 draw_pill(july::tr("Romanization"), false);
@@ -1470,8 +1468,8 @@ namespace july {
         if (picked) {
             const auto &cand = state->items[*picked];
             if (playback_.is_current(state->target)) {
-                playback_.apply_lyric_candidate(cand.track, cand.lines);
-                ui.toast(july::trf("Lyrics switched to {}", july::tr(env_.source_name(cand.track.source, cand.track.instance))), "captions");
+                playback_.apply_lyric_candidate(cand.track, cand.lines, cand.service);
+                ui.toast(july::trf("Lyrics switched to {}", cand.service.empty() ? july::tr(env_.source_name(cand.track.source, cand.track.instance)) : cand.service), "captions");
             }
             ui.close_modal();
         }

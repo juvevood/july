@@ -486,6 +486,9 @@ namespace july::ui {
             p.clip = clip_;
             p.uv = {e.x * inv, e.y * inv, (e.x + e.w) * inv, (e.y + e.h) * inv};
             p.color = fg_premul;
+            if (lift_idx && lifts_[lift_idx - 1].ink.a > 0) {
+                premul(p.color, lifts_[lift_idx - 1].ink);
+            }
             p.info[0] = static_cast<uint32_t>(gfx::Kind::glyph);
             p.info[1] = atlas_->texture();
             p.info[3] = clip_feather(zy0 - outline, zy0 + zh + outline);

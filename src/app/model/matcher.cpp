@@ -1,4 +1,5 @@
 #include "app/model/matcher.hpp"
+#include "app/model/lyric_services.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -660,6 +661,15 @@ namespace july {
             int quality = -1;
         };
 
+        Task<PlatformLyrics> lookup_service(Env &env, const Track &track, std::string_view service) {
+            auto candidate = co_await service_lyrics(env, track, service);
+            if (candidate.lines.empty()) {
+                co_return PlatformLyrics{};
+            }
+            co_return PlatformLyrics{.match = FallbackLyrics{std::move(candidate.track), std::move(candidate.lines)}, .word_timed = candidate.word_timed,
+                                     .quality = candidate.has_romanization};
+        }
+
         Task<PlatformLyrics> lookup_platform_lyrics(Env &env, SourceKey key, const LyricSearch &search, bool need_word_timing) {
             Provider &provider = env.provider(key.source, key.instance);
             auto res = co_await provider.search(search.query, SearchKind::tracks, 0, 10);
@@ -691,7 +701,7 @@ namespace july {
                     co_return PlatformLyrics{.match = FallbackLyrics{std::move(cand), std::move(*r)}, .word_timed = true, .quality = 0};
                 }
                 if (!need_word_timing) {
-                    const int q = (has_translation(*r) ? 2 : 0) + (has_romanization(*r) ? 1 : 0);
+                    const int q = has_romanization(*r);
                     if (!best.match || q > best.quality) {
                         best.match = FallbackLyrics{std::move(cand), std::move(*r)};
                         best.quality = q;
@@ -787,7 +797,7 @@ namespace july {
         };
         std::vector<SourceKey> order;
         for (const auto &entry : env.providers.entries()) {
-            if (entry.source == Source::local) {
+            if (entry.source == Source::local || entry.source == Source::bilibili) {
                 continue;
             }
             if (entry.source == target.source && entry.instance == target.instance) {
@@ -801,15 +811,21 @@ namespace july {
             }
             order.push_back({entry.source, entry.instance});
         }
-        if (order.empty()) {
-            co_return std::nullopt;
-        }
         std::ranges::stable_sort(order, [&](const SourceKey &a, const SourceKey &b) {
             return platform_rank(a.source) < platform_rank(b.source);
         });
 
         std::vector<Task<PlatformLyrics>> tasks;
-        tasks.reserve(order.size());
+        tasks.reserve(order.size() + 2);
+        if (!env.amll_url.empty()) {
+            tasks.push_back(lookup_service(env, target, "AMLL"));
+        }
+        if (!env.lrclib_url.empty() && target.source != Source::bilibili && !need_word_timing) {
+            tasks.push_back(lookup_service(env, target, "LRCLIB"));
+        }
+        if (tasks.empty() && order.empty()) {
+            co_return std::nullopt;
+        }
         for (const auto &key : order) {
             tasks.push_back(lookup_platform_lyrics(env, key, search, need_word_timing));
         }
@@ -835,7 +851,7 @@ namespace july {
         const LyricSearch search(target);
         std::vector<SourceKey> sources;
         for (const auto &entry : env.providers.entries()) {
-            if (entry.source == Source::local) {
+            if (entry.source == Source::local || entry.source == Source::bilibili) {
                 continue;
             }
             if (entry.source == Source::subsonic && !entry.provider->logged_in()) {
@@ -880,14 +896,27 @@ namespace july {
                     continue;
                 }
                 const bool wt = has_word_timing(*r);
-                const bool tr_has = has_translation(*r);
                 const bool rm_has = has_romanization(*r);
-                found.push_back({.track = std::move(cand), .lines = std::move(*r), .word_timed = wt, .has_translation = tr_has, .has_romanization = rm_has});
+                found.push_back({.track = std::move(cand), .lines = std::move(*r), .word_timed = wt, .has_romanization = rm_has});
             }
             co_return found;
         };
         std::vector<Task<std::vector<LyricCandidate>>> tasks;
-        tasks.reserve(sources.size());
+        const auto from_service = [&](std::string_view service) -> Task<std::vector<LyricCandidate>> {
+            std::vector<LyricCandidate> result;
+            auto candidate = co_await service_lyrics(env, target, service);
+            if (!candidate.lines.empty()) {
+                result.push_back(std::move(candidate));
+            }
+            co_return result;
+        };
+        tasks.reserve(sources.size() + 2);
+        if (!env.amll_url.empty()) {
+            tasks.push_back(from_service("AMLL"));
+        }
+        if (!env.lrclib_url.empty()) {
+            tasks.push_back(from_service("LRCLIB"));
+        }
         for (const auto &sk : sources) {
             tasks.push_back(fetch_for_source(sk));
         }
@@ -897,17 +926,15 @@ namespace july {
             out.append_range(std::views::as_rvalue(batch));
         }
         std::ranges::stable_sort(out, [&](const LyricCandidate &a, const LyricCandidate &b) {
-            const bool a_self = same(a.track, target);
-            const bool b_self = same(b.track, target);
+            const bool a_self = a.service.empty() && same(a.track, target);
+            const bool b_self = b.service.empty() && same(b.track, target);
             if (a_self != b_self) {
                 return a_self > b_self;
             }
             if (a.word_timed != b.word_timed) {
                 return a.word_timed > b.word_timed;
             }
-            const int aq = (a.has_translation ? 2 : 0) + (a.has_romanization ? 1 : 0);
-            const int bq = (b.has_translation ? 2 : 0) + (b.has_romanization ? 1 : 0);
-            return aq > bq;
+            return a.has_romanization > b.has_romanization;
         });
         co_return out;
     }

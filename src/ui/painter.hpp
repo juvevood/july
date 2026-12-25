@@ -182,6 +182,7 @@ namespace july::ui {
             uint32_t from;
             float dy;
             float scale = 1; // and the glyph swells by this much about its own centre and the baseline
+            Color ink{}; // Optional per-cluster foreground.
         };
         void set_lifts(std::span<const Lift> lifts) {
             lifts_ = lifts;

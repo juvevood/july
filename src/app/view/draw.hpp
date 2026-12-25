@@ -337,11 +337,18 @@ namespace july {
         return x(word.from) + (x(word.to) - x(word.from)) * sung;
     }
 
+    struct LyricInk {
+        ui::Color pending, active, sung;
+        double estimated_duration = 0;
+    };
+
     // Each cluster rises and settles in time, independently of the highlight stopping between words. Shape the whole
     // line so a word split across wrapped rows keeps the same timing. The returned offsets are relative to s.
-    inline void fill_lyric_wave(std::vector<ui::Painter::Lift> &out, const text::Shaped &shaped, const LyricLine &line, std::string_view s, float size, double now, float amount) {
+    inline void fill_lyric_wave(std::vector<ui::Painter::Lift> &out, const text::Shaped &shaped, const LyricLine &line, std::string_view s, float size, double now, float amount,
+                                LyricInk ink = {}) {
         out.clear();
-        if (amount <= 0 || !lyric_moving(line, now)) {
+        const bool colored = ink.active.a > 0;
+        if (!colored && (amount <= 0 || !lyric_moving(line, now))) {
             return;
         }
         const auto from = static_cast<uint32_t>(s.data() - line.text.data()), to = from + static_cast<uint32_t>(s.size());
@@ -358,20 +365,32 @@ namespace july {
             if (g.cluster < from || g.cluster >= to) {
                 continue;
             }
-            float k = 0;
-            auto word = std::ranges::upper_bound(line.words, g.cluster, {}, &LyricWord::from);
-            if (word != line.words.begin() && g.cluster < word[-1].to) {
-                const LyricWord &w = word[-1];
-                const float left = x(w.from), right = x(w.to), next = i < shaped.glyphs.size() ? shaped.glyphs[i].x : shaped.width;
-                const double start = w.time() + w.duration() * (right > left ? (g.x - left) / (right - left) : 0);
-                const double duration = w.duration() * (right > left ? (std::min(next, right) - g.x) / (right - left) : 1);
-                constexpr double attack = 0.28;
-                const double peak = start + std::min(0.12, duration * 0.35), release = std::max(lyric_release, start + duration - peak + 0.18);
-                // Even a zero-duration syllable has a soft attack and release; a long note keeps settling instead of
-                // holding a raised glyph still until the next word arrives.
-                k = now < peak ? smooth01(static_cast<float>((now - peak + attack) / attack)) : 1 - smooth01(static_cast<float>((now - peak) / release));
+            double start = line.time, duration = ink.estimated_duration;
+            float left = 0, right = shaped.width;
+            if (!line.words.empty()) {
+                const auto it = std::ranges::upper_bound(line.words, g.cluster, {}, &LyricWord::from);
+                if (it == line.words.begin() || g.cluster >= it[-1].to) {
+                    out.push_back({g.cluster - from, 0, 1, it == line.words.end() && now >= line.words.back().time() ? ink.sung : ink.pending});
+                    continue;
+                }
+                const auto &word = it[-1];
+                start = word.time();
+                duration = word.duration();
+                left = x(word.from);
+                right = x(word.to);
             }
-            out.push_back({g.cluster - from, rise * k, 1 + swell * k});
+            if (right > left) {
+                const float next = i < shaped.glyphs.size() ? shaped.glyphs[i].x : shaped.width;
+                start += duration * (g.x - left) / (right - left);
+                duration *= (std::min(next, right) - g.x) / (right - left);
+            }
+            const double elapsed = now - start;
+            const double attack = std::clamp(duration * 0.28, 0.025, 0.09);
+            const float lit = smooth01(static_cast<float>(elapsed / attack));
+            const float settle = smooth01(static_cast<float>((elapsed - std::max(duration, attack)) / lyric_release));
+            const float k = lit * (1 - settle);
+            const auto color = ink.pending.mix(ink.active, lit).mix(ink.sung, settle);
+            out.push_back({g.cluster - from, rise * k, 1 + swell * k, color});
         }
     }
 

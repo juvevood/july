@@ -47,7 +47,7 @@ namespace july {
         ui::Enabled live(ui, chrome >= 0.5f, 1.f);
         stage_left(ui, l.left, stage * (1 - shell_.stage.immersive()));
         const Rect centre = ui::center(l.centre, std::min(std::max(120.f, l.centre.w - 16.f), 600.f), l.centre.h);
-        transport(ui, {centre.x, l.card.y + 8, centre.w, 36});
+        transport(ui, shell_.stage.transport_rect({centre.x, l.card.y + 8, centre.w, 36}, stage));
         string(ui, {centre.x, l.card.y + 46, centre.w, 20}, l.card.y - 6, stage);
         tools(ui, l.tools, stage);
     }
@@ -566,12 +566,10 @@ namespace july {
             ui.redraw();
         }
 
-        // Group 2: Right-sliding panels (queue + stage comments), play mode, stage lyric translation, desktop lyrics,
-        // and the active page-mode sleep indicator. Immersive fullscreen keeps only translation beside volume.
         const float keep = 1 - shell_.stage.immersive();
         const float stage_shown = smooth01((stage - 0.7f) / 0.3f);
-        const bool has_t = playback_.has_translation(), has_r = playback_.has_romanization();
-        const float aux_present = ui.spring(ui.id("stage-aux-present"), track && (has_t || has_r) ? stage_shown : 0.f, 220);
+        const bool has_r = playback_.has_romanization();
+        const float aux_present = ui.spring(ui.id("stage-aux-present"), track && has_r ? stage_shown : 0.f, 220);
         p.rect({std::round(speaker.x - group_gap * 0.5f), std::round(cy - 7), 1, 14}, t.line(0.75f * std::max(keep, std::clamp(aux_present, 0.f, 1.f))));
         float x = speaker.x - group_gap;
         // A tool that steps aside in immersive fullscreen: it fades out within the first half of the way, so the row
@@ -602,18 +600,13 @@ namespace july {
             play_mode_button(ui, ui.id("mode"), at, 16);
         });
         if (aux_present > 0.01f) {
-            // The lyrics' translation and romanization, on the stage only: a click steps through them, a right click picks.
             Fade appear(p, std::clamp(aux_present, 0.f, 1.f));
             ui::Enabled there(ui, stage_shown >= 0.9f && aux_present >= 0.5f, 1);
             const Rect at{x - btn, cy - btn * 0.5f, btn, btn};
-            const LyricAux aux = shell_.stage.aux();
-            const bool on = (wants_translation(aux) && has_t) || (wants_romanization(aux) && has_r);
-            const std::string_view tip = aux == LyricAux::both           ? july::tr("Translation & Romanization")
-                                         : aux == LyricAux::romanization ? july::tr("Romanization")
-                                         : aux == LyricAux::translation  ? july::tr("Translation")
-                                                                         : july::tr("Secondary lyrics");
+            const bool on = wants_romanization(shell_.stage.aux());
+            const auto tip = july::tr("Romanization");
             const bool pick = ui.context_click(at);
-            if (ui.icon_button(ui.id("translation"), at, "languages", 16, on, tip)) {
+            if (ui.icon_button(ui.id("romanization"), at, "languages", 16, on, tip)) {
                 shell_.stage.cycle_aux();
             }
             if (pick) {

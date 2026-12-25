@@ -5,7 +5,6 @@
 
 #include "app/view/draw.hpp"
 #include "app/view/shell.hpp"
-#include "sys/paths.hpp"
 
 namespace july {
 
@@ -27,8 +26,6 @@ namespace july {
         ui::Color accent;
         std::vector<Row> rows;
         float lyrics_end = pad + content_w + 30;
-        uint64_t revision;
-        bool done = false;
 
         LyricCard(ui::Painter &p, const Track &track, const Stage &stage)
         : title(track.title),
@@ -37,8 +34,7 @@ namespace july {
                : track.artist.empty() ? track.album
                                       : track.artist + " · " + track.album),
           cover(track.cover),
-          accent(stage.shell_.stage_theme().accent),
-          revision(stage.selection_revision_) {
+          accent(stage.shell_.stage_theme().accent) {
             std::vector<std::string_view> wrapped;
             auto append = [&](std::string_view line, TextStyle style, float leading) {
                 wrapped.clear();
@@ -53,9 +49,6 @@ namespace july {
                 append(line.text, {.size = 21, .color = white.with_alpha(0.95f), .features = text::semibold | text::lyrics}, 32);
                 if (wants_romanization(stage.aux_) && !line.romanization.empty()) {
                     append(line.romanization, {.size = 12.5f, .color = white.with_alpha(0.50f), .features = text::lyrics}, 19);
-                }
-                if (wants_translation(stage.aux_) && !line.translation.empty()) {
-                    append(line.translation, {.size = 14.5f, .color = white.with_alpha(0.68f), .features = text::lyrics}, 22);
                 }
                 lyrics_end += 14;
             }
@@ -127,9 +120,6 @@ namespace july {
         }
         auto card = std::make_shared<LyricCard>(ui.painter(), *track, *this);
         ui.open_modal(420, 560, [this, card](ui::Ui &u, Rect r) {
-            if (card->done) {
-                u.close_modal();
-            }
             auto &p = u.painter();
             const auto &t = u.theme();
             dialog_title(u, r, july::tr("Lyric card"), card->subtitle);
@@ -138,13 +128,13 @@ namespace july {
             const float modal_w = std::min(420.f, u.width - 40);
             const float preview_w = std::min(340.f, modal_w - 68);
             const float preview_h = std::ceil(card->height() * (preview_w / LyricCard::width));
-            const float chrome_h = 70.f + 56.f + 48.f;
+            const float chrome_h = 70.f + 48.f;
             u.resize_modal(modal_w, std::clamp(chrome_h + preview_h + 12.f, 320.f, std::max(320.f, u.height - 64)));
 
             const auto art = card->artwork(images_);
             const bool loading = art.cover.loading || (!art.blur.ready && !art.blur.failed);
 
-            const Rect view{r.x, r.y + 70, r.w, std::max(80.f, r.h - 70 - 56)};
+            const Rect view{r.x, r.y + 70, r.w, std::max(80.f, r.h - 70)};
             const float draw_w = std::min(preview_w, std::max(160.f, view.w - 14));
             const float draw_h = std::ceil(card->height() * (draw_w / LyricCard::width));
             const float off = u.begin_scroll(u.id("lyric-card-preview"), view, draw_h + 8);
@@ -158,68 +148,6 @@ namespace july {
             }
             p.rect(box, {}, t.radius_l(), t.surface_edge(1.4f), 1);
             u.end_scroll();
-
-            const auto copy_lbl = july::tr("Copy image"), save_lbl = july::tr("Save image");
-            const float bh = ui::control::large, by = r.bottom() - bh;
-            const float copy_w = std::max(108.f, u.button_width(copy_lbl, true));
-            const float save_w = std::max(108.f, u.button_width(save_lbl, true));
-            const Rect copy_r{r.right() - copy_w, by, copy_w, bh};
-            const Rect save_r{copy_r.x - save_w - 8, by, save_w, bh};
-            ui::Enabled ready(u, u.modal_open() && !loading && !exporting_);
-            if (u.button(u.id("lyric-card-save"), save_r, save_lbl, ui::ButtonKind::secondary, "download")) {
-                export_lyric_card(card, false, 0);
-            }
-            if (u.button(u.id("lyric-card-copy"), copy_r, copy_lbl, ui::ButtonKind::primary, "copy")) {
-                export_lyric_card(card, true, shell_.window.input_serial());
-            }
-        });
-    }
-
-    void Stage::export_lyric_card(std::shared_ptr<LyricCard> card, bool copy, uint32_t serial) {
-        if (std::exchange(exporting_, true)) {
-            return;
-        }
-        const std::weak_ptr<int> alive = life_;
-        env_.loop.defer([this, alive, card = std::move(card), copy, serial] {
-            if (alive.expired()) {
-                return;
-            }
-            const float logical_h = card->height();
-            const float export_scale = std::min(2.f, 4096.f / std::max(LyricCard::width, logical_h));
-            const uint32_t bw = std::max(1u, static_cast<uint32_t>(std::lround(LyricCard::width * export_scale)));
-            const uint32_t bh = std::max(1u, static_cast<uint32_t>(std::lround(logical_h * export_scale)));
-            const auto art = card->artwork(images_);
-            auto img = shell_.window.render_offscreen(bw, bh, export_scale, [&](ui::Painter &p) {
-                const Rect canvas{0, 0, static_cast<float>(bw) / export_scale, static_cast<float>(bh) / export_scale};
-                card->draw(p, canvas, 0.f, art);
-            });
-            if (!img.data) {
-                exporting_ = false;
-                env_.notify(std::string(july::tr(copy ? "Could not copy image" : "Could not save image")), "triangle-alert", true);
-                return;
-            }
-            Loop *loop = &env_.loop;
-            export_thread_ = std::jthread([this, loop, alive, card, img = std::move(img), copy, serial]() mutable {
-                std::string result = gfx::encode_png(img.w, img.h, img.pixels());
-                img = {};
-                if (!copy && !result.empty()) {
-                    result = paths::save_unique_file(paths::pictures_dir(), "july-lyrics", "png", result);
-                }
-                loop->post([this, alive, card, copy, serial, result = std::move(result)]() mutable {
-                    if (alive.expired()) {
-                        return;
-                    }
-                    exporting_ = false;
-                    if (result.empty() || (copy && !shell_.window.copy_png(std::move(result), serial))) {
-                        return env_.notify(std::string(july::tr(copy ? "Could not copy image" : "Could not save image")), "triangle-alert", true);
-                    }
-                    card->done = true;
-                    if (card->revision == selection_revision_) {
-                        cancel_selection();
-                    }
-                    env_.notify(copy ? std::string(july::tr("Image copied")) : july::trf("Image saved: {}", result), copy ? "copy" : "download");
-                });
-            });
         });
     }
 

@@ -1486,7 +1486,6 @@ TEST_CASE("stage lyric menu, audio info modal, comment mentions/copy, and settin
     REQUIRE(lyric != nullptr);
     const auto lmenu = scene.click(lyric->box.x + 10, lyric->box.y + 8, 1180, 760, BTN_RIGHT);
     CHECK(drew(lmenu, "Copy line"));
-    CHECK(drew(lmenu, "Copy line with translation"));
     CHECK(drew(lmenu, "Copy all lyrics"));
     CHECK(drew(lmenu, "Copy LRC"));
     CHECK(drew(lmenu, "Quote in comment"));
@@ -2040,7 +2039,7 @@ TEST_CASE("queue drag reordering and stage lyric layout transitions") {
         CHECK(std::abs(a0_back->box.y - fresh_y) < 10.f);
     }
 
-    SUBCASE("toggling translation or fullscreen keeps deep lyric lines anchored without jumping") {
+    SUBCASE("toggling romanization or fullscreen keeps deep lyric lines anchored without jumping") {
         Scene scene({.motion = 1.0});
         scene.service.on_stream = [](Track, Quality) -> Task<Result<Stream>> {
             co_return Stream{.url = "", .level = "lossless"};
@@ -2049,26 +2048,27 @@ TEST_CASE("queue drag reordering and stage lyric layout transitions") {
             std::vector<LyricLine> lines;
             lines.reserve(100);
             for (int i = 0; i < 100; ++i) {
-                lines.push_back({.time = 1.0 + i * 4.0, .text = "Lyric line " + std::to_string(i), .translation = "翻译行 " + std::to_string(i)});
+                lines.push_back({.time = 1.0 + i * 4.0, .text = "Lyric line " + std::to_string(i), .romanization = "Romaji " + std::to_string(i)});
             }
             co_return lines;
         };
         Track song = test::Service::song(0);
         song.duration = 600;
         scene.shell.stage.show(true);
+        scene.shell.stage.set_aux(LyricAux::romanization);
         scene.shell.playback.play({song}, 0);
         scene.shell.playback.seek(1.0 + 75 * 4.0);
         for (int i = 0; i < 60; ++i) {
             scene.draw_dt(1180, 760, 0.02);
         }
-        const auto *active_with_trans = scene.find("Lyric line 75");
-        const auto *next_with_trans = scene.find("Lyric line 76");
-        REQUIRE(active_with_trans != nullptr);
-        REQUIRE(next_with_trans != nullptr);
-        const float anchor_y = active_with_trans->box.y + active_with_trans->box.h * 0.5f;
-        const float pitch_with_trans = next_with_trans->box.y - active_with_trans->box.y;
+        const auto *active_with_roma = scene.find("Lyric line 75");
+        const auto *next_with_roma = scene.find("Lyric line 76");
+        REQUIRE(active_with_roma != nullptr);
+        REQUIRE(next_with_roma != nullptr);
+        const float anchor_y = active_with_roma->box.y + active_with_roma->box.h * 0.5f;
+        const float pitch_with_roma = next_with_roma->box.y - active_with_roma->box.y;
 
-        // Turning translation off deep in the song animates row spacing smoothly while keeping line 75 anchored (no jump to line 95+).
+        // Turning romanization off deep in the song animates row spacing smoothly while keeping line 75 anchored (no jump to line 95+).
         scene.shell.stage.set_aux(LyricAux::none);
         scene.draw_dt(1180, 760, 0.016);
         float mid_pitch_off = 0.f;
@@ -2090,13 +2090,13 @@ TEST_CASE("queue drag reordering and stage lyric layout transitions") {
         REQUIRE(active_off != nullptr);
         REQUIRE(next_off != nullptr);
         const float pitch_off = next_off->box.y - active_off->box.y;
-        CHECK(pitch_off < pitch_with_trans - 10.f);
-        CHECK(mid_pitch_off < pitch_with_trans - 1.f);
+        CHECK(pitch_off < pitch_with_roma - 10.f);
+        CHECK(mid_pitch_off < pitch_with_roma - 1.f);
         CHECK(mid_pitch_off > pitch_off + 1.f);
-        CHECK_FALSE(drew(settled_off, "翻译行 75"));
+        CHECK_FALSE(drew(settled_off, "Romaji 75"));
 
-        // Turning translation back on smoothly expands spacing around line 75 (no jump back to line 50).
-        scene.shell.stage.set_aux(LyricAux::translation);
+        // Turning romanization back on smoothly expands spacing around line 75 (no jump back to line 50).
+        scene.shell.stage.set_aux(LyricAux::romanization);
         scene.draw_dt(1180, 760, 0.016);
         float mid_pitch_on = 0.f;
         for (int step = 0; step < 30; ++step) {
@@ -2113,8 +2113,8 @@ TEST_CASE("queue drag reordering and stage lyric layout transitions") {
         }
         const auto settled_on = scene.draw_dt(1180, 760, 0.02);
         CHECK(mid_pitch_on > pitch_off + 1.f);
-        CHECK(mid_pitch_on < pitch_with_trans - 1.f);
-        CHECK(drew(settled_on, "翻译行 75"));
+        CHECK(mid_pitch_on < pitch_with_roma - 1.f);
+        CHECK(drew(settled_on, "Romaji 75"));
 
         // Entering fullscreen changes lyric font size and wrap width; line 75 must stay visible and anchored immediately.
         scene.shell.stage.toggle_fullscreen();
@@ -2128,7 +2128,7 @@ TEST_CASE("queue drag reordering and stage lyric layout transitions") {
             scene.draw_dt(1180, 760, 0.02);
         }
 
-        // Manual wheel scroll: toggling translation preserves the scrolled line throughout the transition, and expiry glides instead of snapping.
+        // Manual wheel scroll: toggling romanization preserves the scrolled line throughout the transition, and expiry glides instead of snapping.
         const auto *hit = scene.find("Lyric line 75");
         REQUIRE(hit != nullptr);
         for (int i = 0; i < 18; ++i) {
@@ -2668,7 +2668,7 @@ TEST_CASE("stage fullscreen mode toggles cleanly via F11, button, Esc, and stage
     CHECK(scene.shell.stage.open());
 }
 
-TEST_CASE("stage lyric card selection previews and exports PNG to clipboard and Pictures directory") {
+TEST_CASE("stage lyric selection previews the card and resets on track change") {
     gfx::select_driver(GpuChoice::integrated);
     Track song0 = test::Service::song(0);
     song0.cover = "https://example.invalid/cover-0.jpg";
@@ -2700,8 +2700,8 @@ TEST_CASE("stage lyric card selection previews and exports PNG to clipboard and 
     const auto *line0 = scene.find("Midnight platform lights");
     REQUIRE(line0 != nullptr);
     const auto stale_menu = scene.click(line0->box.x + 12, line0->box.y + 8, 1180, 760, BTN_RIGHT);
-    REQUIRE(drew(stale_menu, "Share lyric card"));
-    const auto *stale_share = scene.find("Share lyric card");
+    REQUIRE(drew(stale_menu, "Preview lyric card"));
+    const auto *stale_share = scene.find("Preview lyric card");
     REQUIRE(stale_share != nullptr);
     scene.shell.playback.jump(1);
     scene.click(*stale_share);
@@ -2709,12 +2709,12 @@ TEST_CASE("stage lyric card selection previews and exports PNG to clipboard and 
     scene.shell.playback.jump(0);
     scene.draw();
 
-    // 2. Right-click a lyric line -> Share lyric card enters selection mode and stays visible in compact viewports.
+    // 2. Right-click a lyric line -> Preview lyric card enters selection mode and stays visible in compact viewports.
     line0 = scene.find("Midnight platform lights");
     REQUIRE(line0 != nullptr);
     const auto menu = scene.click(line0->box.x + 12, line0->box.y + 8, 1180, 760, BTN_RIGHT);
-    REQUIRE(drew(menu, "Share lyric card"));
-    const auto *share_item = scene.find("Share lyric card");
+    REQUIRE(drew(menu, "Preview lyric card"));
+    const auto *share_item = scene.find("Preview lyric card");
     REQUIRE(share_item != nullptr);
     const auto selecting = scene.click(*share_item);
     CHECK(scene.shell.stage.selecting());
@@ -2733,118 +2733,10 @@ TEST_CASE("stage lyric card selection previews and exports PNG to clipboard and 
     const auto modal_runs = scene.click(*create_btn);
     REQUIRE(scene.ui.modal_open());
     CHECK(drew(modal_runs, "Lyric card"));
-    CHECK(drew(modal_runs, "Copy image"));
-    CHECK(drew(modal_runs, "Save image"));
-
-    // Export buttons stay disabled until the 512px cover and blurred backdrop finish loading.
-    const auto *copy_btn = scene.find("Copy image");
-    REQUIRE(copy_btn != nullptr);
-    scene.click(*copy_btn);
-    CHECK(scene.ui.modal_open());
-    CHECK_FALSE(scene.copied_data.has_value());
-
-    std::vector<uint8_t> warm_px(64u * 64u * 4u);
-    for (size_t i = 0; i < warm_px.size(); i += 4) {
-        warm_px[i + 0] = 220;
-        warm_px[i + 1] = 90;
-        warm_px[i + 2] = 40;
-        warm_px[i + 3] = 255;
-    }
-    const gfx::Image full_cover{64, 64, warm_px};
-    scene.shell.images.put(song0.cover, 512, full_cover);
-    scene.shell.images.put(song0.cover, 0, thumb);
-    scene.draw();
-
-    // 3. Copy PNG asynchronously to clipboard; clipboard commits immediately with click serial without another frame.
-    scene.input_serial = 777;
-    copy_btn = scene.find("Copy image");
-    REQUIRE(copy_btn != nullptr);
-    scene.click(*copy_btn);
-    // Dismiss this preview and begin a new selection before the old export completes.
     scene.key(XKB_KEY_Escape);
     REQUIRE_FALSE(scene.ui.modal_open());
-    scene.shell.stage.start_selection(1);
-    REQUIRE(scene.wait_until([&] {
-        return scene.copied_data.has_value();
-    }));
-    CHECK(scene.copied_data->serial == 777);
-    CHECK(drew(scene.last_offscreen_runs, "Midnight platform lights"));
-    CHECK(drew(scene.last_offscreen_runs, "Quiet static on the wire"));
-    CHECK(drew(scene.last_offscreen_runs, song0.title));
-    CHECK(drew(scene.last_offscreen_runs, "July"));
 
-    std::string err;
-    const auto &bytes = scene.copied_data->bytes;
-    const gfx::Image copied = gfx::decode_fit({reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size()}, 4096, err);
-    CHECK(err.empty());
-    REQUIRE(copied.w == 880);
-    REQUIRE(copied.h > 900);
-    REQUIRE(copied.px.size() == static_cast<size_t>(copied.w) * copied.h * 4u);
-    // Dark card background corner is dark and opaque; cover interior carries the uploaded warm-red art.
-    CHECK(copied.px[0] < 80);
-    CHECK(copied.px[3] == 255);
-    const uint8_t *cov_px = copied.px.data() + (static_cast<size_t>(300) * copied.w + 300) * 4u;
-    CHECK(cov_px[0] > 180);
-    CHECK(cov_px[2] < 80);
-    CHECK(cov_px[3] == 255);
-
-    scene.draw();
-    CHECK_FALSE(scene.ui.modal_open());
-    CHECK(scene.shell.stage.selecting());
-    scene.key(XKB_KEY_Escape);
-    if (scene.ui.needs_redraw()) {
-        scene.draw();
-    }
-
-    // 4. Save PNG twice to XDG_PICTURES_DIR/July/ and verify exclusive creation produces two distinct files.
-    test::TempDir temp_pics;
-    test::ScopedEnv pictures("XDG_PICTURES_DIR", temp_pics.path.c_str());
-    const auto out_dir = temp_pics.path / "July";
-    auto saved_files = [&] {
-        std::vector<std::filesystem::path> files;
-        if (std::filesystem::is_directory(out_dir)) {
-            for (const auto &entry : std::filesystem::directory_iterator(out_dir)) {
-                if (entry.path().extension() == ".png" && entry.path().filename().string().starts_with("july-lyrics-")) {
-                    files.push_back(entry.path());
-                }
-            }
-        }
-        return files;
-    };
-
-    for (size_t expected = 1; expected <= 2; ++expected) {
-        scene.shell.stage.start_selection(0);
-        scene.draw();
-        REQUIRE(scene.shell.stage.selecting());
-        create_btn = scene.find("Create card");
-        REQUIRE(create_btn != nullptr);
-        scene.click(*create_btn);
-        const auto *save_btn = scene.find("Save image");
-        REQUIRE(save_btn != nullptr);
-        scene.click(*save_btn);
-        REQUIRE(scene.wait_until([&] {
-            return !scene.shell.stage.selecting() && saved_files().size() == expected;
-        }));
-        scene.draw();
-        CHECK_FALSE(scene.ui.modal_open());
-        if (scene.ui.needs_redraw()) {
-            scene.draw();
-        }
-    }
-
-    const auto files = saved_files();
-    REQUIRE(files.size() == 2);
-    std::ifstream in(files[0], std::ios::binary);
-    const std::string disk_png{std::istreambuf_iterator<char>(in), {}};
-    const gfx::Image saved_img = gfx::decode_fit({reinterpret_cast<const uint8_t *>(disk_png.data()), disk_png.size()}, 4096, err);
-    CHECK(err.empty());
-    REQUIRE(saved_img.w == 880);
-    REQUIRE(saved_img.h > 900);
-    REQUIRE(saved_img.px.size() == static_cast<size_t>(saved_img.w) * saved_img.h * 4u);
-    CHECK(saved_img.px[0] < 80);
-    CHECK(saved_img.px[3] == 255);
-
-    // 5. Esc exits selection mode without closing Stage, and track switch clears selection mode.
+    // Esc exits selection mode without closing Stage, and track switch clears selection mode.
     scene.shell.stage.start_selection(0);
     scene.draw();
     REQUIRE(scene.shell.stage.selecting());
@@ -4299,32 +4191,26 @@ TEST_CASE("play mode uses immediate tooltip without stacking toasts, fullscreen 
     click_mode(0.05);
     CHECK(scene.shell.playback.mode() == PlayMode::list);
 
-    // 2. On the stage the translation toggle joins the player's tools; the lyric menu toggles translation & romanization
-    // independently.
+    // The player button and lyric menu control the same romanization setting.
     scene.shell.playback.jump(0);
     scene.shell.stage.show(true);
     scene.draw();
     const auto stage_runs = scene.draw();
     CHECK(drew(stage_runs, "Original line"));
-    CHECK(drew(stage_runs, "Translated line"));
     const auto *aux_btn = scene.find("languages", true);
     REQUIRE(aux_btn != nullptr);
     CHECK(aux_btn->box.y >= 760.f - PlayerBar::height); // in the player bar, not floating beside the lyrics
     scene.click(*aux_btn);
     CHECK(scene.shell.stage.aux() == LyricAux::romanization);
-    scene.click(*aux_btn);
-    CHECK(scene.shell.stage.aux() == LyricAux::both);
-    CHECK(scene.find("image", true) == nullptr); // player bar omits the share lyric card button
 
     const auto *lyric_run = scene.find("Original line");
     REQUIRE(lyric_run != nullptr);
     const auto lmenu = scene.click(lyric_run->box.x + 20.f, lyric_run->box.y + 10.f, 1180, 760, BTN_RIGHT);
-    CHECK(drew(lmenu, "Translation"));
     CHECK(drew(lmenu, "Romanization"));
-    const auto *trans_item = scene.find("Translation");
-    REQUIRE(trans_item != nullptr);
-    scene.click(*trans_item);
-    CHECK(scene.shell.stage.aux() == LyricAux::romanization);
+    const auto *roma_item = scene.find("Romanization");
+    REQUIRE(roma_item != nullptr);
+    scene.click(*roma_item);
+    CHECK(scene.shell.stage.aux() == LyricAux::none);
 
     // 3. Fullscreen stage auto-hides chrome and cursor after idle while playing, wakes on motion, and never hides windowed.
     scene.point(600.f, 360.f);

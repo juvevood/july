@@ -214,6 +214,7 @@ namespace july::net {
         std::optional<CookieJar> req_cookies;
         std::string post;
         uint64_t from = 0, req_end = 0, offset = 0, total = 0, at = 0, range_end = 0;
+        long timeout_seconds = 30;
         size_t max_bytes = 32u << 20;
         bool follow_redirects = true, has_body = false;
         bool started = false, reserved = false, keep_cookies = false, has_range = false, range_error = false;
@@ -412,7 +413,7 @@ namespace july::net {
                 }
             }
             curl_easy_setopt(e, CURLOPT_ACCEPT_ENCODING, "");
-            curl_easy_setopt(e, CURLOPT_TIMEOUT, 30L);
+            curl_easy_setopt(e, CURLOPT_TIMEOUT, t.timeout_seconds);
             curl_easy_setopt(e, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(t.max_bytes));
             if (t.has_body) {
                 curl_easy_setopt(e, CURLOPT_POSTFIELDSIZE, static_cast<long>(t.post.size()));
@@ -450,6 +451,7 @@ namespace july::net {
         t->req_headers = std::move(req.headers);
         t->follow_redirects = req.follow_redirects;
         t->max_bytes = req.max_bytes;
+        t->timeout_seconds = req.timeout_seconds;
         if (req.cookie_jar) {
             t->keep_cookies = true;
             t->req_cookies = std::move(*req.cookie_jar);

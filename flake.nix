@@ -71,6 +71,7 @@
 
             buildInputs = with pkgs; [
               curl
+              expat
               flac
               fontconfig
               freetype
