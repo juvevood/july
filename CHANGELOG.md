@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.17](https://github.com/juvevood/july/compare/v0.1.16...v0.1.17) (2026-12-25)
+
+
+### Features
+
+* introduce July, a native Wayland music player ([2065e15](https://github.com/juvevood/july/commit/2065e15c62cdc11609afba413cc428101b836f35))
+
+
+### Bug Fixes
+
+* build font filters with GCC 16 and check Linux packaging on PRs ([#4](https://github.com/juvevood/july/issues/4)) ([7c74650](https://github.com/juvevood/july/commit/7c7465039da61fa2a25ce3162903e9d861f2e254))
+* preserve M3U8 track metadata after the July rename ([c9141f8](https://github.com/juvevood/july/commit/c9141f85bfaf65ca96f3f6561791ba561ccb2833))
+* use trivial artist spans for constant initialization ([#2](https://github.com/juvevood/july/issues/2)) ([24bff66](https://github.com/juvevood/july/commit/24bff665e045d7367279dfdc27b99fab72aa9f28))
+
 ## [0.1.16](https://github.com/juvevood/july/compare/v0.1.15...v0.1.16) (2026-12-25)
 
 ### Lyrics
