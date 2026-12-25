@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
@@ -15,7 +16,7 @@ permissions:
 
 jobs:
   release-please:
-    if: github.repository == 'juvevood/july' && github.event_name == 'push'
+    if: github.repository == 'juvevood/july' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -33,7 +34,7 @@ jobs:
     needs: release-please
     if: >-
       !cancelled() && github.repository == 'juvevood/july' &&
-      (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.tag != '')
+      (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.release-please.outputs.tag != '')
     strategy:
       matrix:
         include:
@@ -44,7 +45,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     container: ubuntu:26.04
     env:
-      TAG: ${{ inputs.tag || needs.release-please.outputs.tag }}
+      TAG: ${{ inputs.tag || needs.release-please.outputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,8 +79,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag || needs.release-please.outputs.tag }}
+          TAG: ${{ inputs.tag || needs.release-please.outputs.tag || github.ref_name }}
         run: |
           files=("july-$TAG-linux-"{x64,arm64}.tar.gz)
           sha256sum "${files[@]}" > SHA256SUMS
-          gh release upload "$TAG" "${files[@]}" SHA256SUMS --clobber
+          if [[ "$GITHUB_REF_TYPE" == tag ]] && ! gh release view "$TAG" >/dev/null; then
+            gh release create "$TAG" --verify-tag --title "July $TAG" --generate-notes "${files[@]}" SHA256SUMS
+          else
+            gh release upload "$TAG" "${files[@]}" SHA256SUMS --clobber
+          fi
