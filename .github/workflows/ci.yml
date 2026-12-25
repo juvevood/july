@@ -54,9 +54,6 @@ jobs:
           key: ccache-build-${{ github.sha }}
           restore-keys: ccache-build-
 
-      - name: Install FFmpeg development files
-        run: pacman -Sy --noconfirm --needed ffmpeg
-
       - name: Configure
         run: |
           cmake --preset default \
@@ -107,9 +104,6 @@ jobs:
           path: .ccache
           key: ccache-asan-${{ github.sha }}
           restore-keys: ccache-asan-
-
-      - name: Install FFmpeg development files
-        run: pacman -Sy --noconfirm --needed ffmpeg
 
       - name: Configure
         run: |
