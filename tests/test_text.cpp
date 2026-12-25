@@ -134,12 +134,12 @@ TEST_CASE("system font enumeration, per-role routing, and bounded preview faces"
     text::Shaper shaper(fonts);
 
     if (latin && cjk) {
-        const uint16_t la = fonts.face_for(U'A'), zh = fonts.face_for(U'弦');
+        const uint16_t la = fonts.face_for(U'J'), zh = fonts.face_for(U'月');
         CHECK(la != zh);
         CHECK(fonts.face(la).path == latin->path);
         CHECK(fonts.face(la).index == latin->index);
-        const auto &mixed = shaper.shape("July 七月");
-        REQUIRE(mixed.glyphs.size() >= 8);
+        const auto &mixed = shaper.shape("J月");
+        REQUIRE(mixed.glyphs.size() == 2);
         CHECK(mixed.glyphs.front().face == la);
         CHECK(mixed.glyphs.back().face == zh);
     }

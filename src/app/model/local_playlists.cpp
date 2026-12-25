@@ -17,6 +17,8 @@
 namespace july {
 
     namespace {
+        constexpr std::string_view m3u8_track_prefix = "#EXT-X-JULY-TRACK:";
+
         struct ExportedPlaylist {
             int version = 1;
             std::string name;
@@ -97,7 +99,7 @@ namespace july {
             std::format_to(std::back_inserter(out), "#EXTINF:{},{}\n", dur, label);
             std::string json;
             if (!json::write_to(t, json)) {
-                out += "#EXT-X-JULY-TRACK:";
+                out += m3u8_track_prefix;
                 out += json;
                 out += '\n';
             }
@@ -151,7 +153,7 @@ namespace july {
         if (format == PlaylistFormat::auto_detect) {
             if (trimmed.starts_with('{') || trimmed.starts_with('[')) {
                 format = PlaylistFormat::json;
-            } else if (trimmed.starts_with("#EXTM3U") || trimmed.contains("#EXTINF:") || trimmed.contains("#EXT-X-JULY-TRACK:")) {
+            } else if (trimmed.starts_with("#EXTM3U") || trimmed.contains("#EXTINF:") || trimmed.contains(m3u8_track_prefix)) {
                 format = PlaylistFormat::m3u8;
             } else {
                 format = PlaylistFormat::text;
@@ -270,9 +272,9 @@ namespace july {
                     }
                     continue;
                 }
-                if (line.starts_with("#EXT-X-JULY-TRACK:")) {
+                if (line.starts_with(m3u8_track_prefix)) {
                     Track t;
-                    if (!glz::read<glz::opts{.error_on_unknown_keys = false}>(t, line.substr(19)) && !t.id.empty() && valid_source(t.source)) {
+                    if (!glz::read<glz::opts{.error_on_unknown_keys = false}>(t, line.substr(m3u8_track_prefix.size())) && !t.id.empty() && valid_source(t.source)) {
                         pending.track = std::move(t);
                         has_pending = true;
                     }
