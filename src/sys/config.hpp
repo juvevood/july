@@ -59,9 +59,9 @@ namespace july {
         struct Playback {
             Quality quality = Quality::lossless;
             TrialMode trial = TrialMode::skip;
-            bool normalize = false;        // apply the loudness gain the service reports for each track
-            int cache_size = 512;          // persistent audio cache limit in MiB; 0 disables keeping tracks on disk
-            bool auto_fallback = false;    // match and play from another platform when unavailable
+            bool normalize = false;     // apply the loudness gain the service reports for each track
+            int cache_size = 512;       // persistent audio cache limit in MiB; 0 disables keeping tracks on disk
+            bool auto_fallback = false; // match and play from another platform when unavailable
             bool lyric_align = false;
             bool lyric_fallback = true;    // match and load lyrics from another platform when missing or lacking word timing
             std::string output_device;     // PipeWire Audio/Sink node.name; empty follows the system default

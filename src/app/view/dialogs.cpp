@@ -359,8 +359,8 @@ namespace july {
     void Dialogs::sleep_timer(ui::Ui &ui) {
         sleep_input_ = "30";
         sleep_focus_ = true;
-        const float init_row2_w = ui.chip_width(july::tr("After current song"), true) +
-                                  (playback_.sleep_mode() != Playback::SleepMode::off ? 8.f + ui.chip_width(july::tr("Cancel timer"), true) : 0.f);
+        const float init_row2_w =
+            ui.chip_width(july::tr("After current song"), true) + (playback_.sleep_mode() != Playback::SleepMode::off ? 8.f + ui.chip_width(july::tr("Cancel timer"), true) : 0.f);
         const float init_w = std::clamp(std::max(360.f, init_row2_w + 56.f), 360.f, std::max(360.f, ui.width - 40.f));
         ui.open_modal(init_w, 272, [this](ui::Ui &u, Rect r) {
             const auto smode = playback_.sleep_mode();

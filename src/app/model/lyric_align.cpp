@@ -27,7 +27,7 @@ namespace july {
                 latin = letter;
             }
         }
-    }
+    } // namespace
 
     bool align_lyrics(audio::Decoder &decoder, std::span<LyricLine> lines, std::stop_token stop) {
         const auto [rate, channels, mask] = decoder.format;
@@ -116,4 +116,4 @@ namespace july {
         }
         return changed && !stop.stop_requested();
     }
-}
+} // namespace july

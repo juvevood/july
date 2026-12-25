@@ -183,8 +183,8 @@ namespace july::bili {
                 bvid = json::text(item, "mv_bvid");
             }
             if (bvid.empty() && !json::field(item, "creation_bvid").is_null()) {
-                return video_track(json::text(item, "creation_bvid"), json::text(item, "creation_first_cid"), json::text(item, "creation_aid"), std::move(title),
-                                   std::move(name), {}, cover_of(item, "mv_cover"), duration_of(json::field(item, "creation_duration")), 1, 1);
+                return video_track(json::text(item, "creation_bvid"), json::text(item, "creation_first_cid"), json::text(item, "creation_aid"), std::move(title), std::move(name),
+                                   {}, cover_of(item, "mv_cover"), duration_of(json::field(item, "creation_duration")), 1, 1);
             }
             if (bvid.empty()) {
                 const auto arcurl = json::text(item, "arcurl");
@@ -855,8 +855,8 @@ namespace july::bili {
                 continue;
             }
             const auto suffix = title.substr(pos);
-            if (marker == "【" || marker == "｜" || marker == "|" || contains_ci(suffix, "official") || contains_ci(suffix, "lyrics") ||
-                contains_ci(suffix, "video") || contains_ci(suffix, "audio") || contains_ci(suffix, "mv") || suffix.contains("歌词")) {
+            if (marker == "【" || marker == "｜" || marker == "|" || contains_ci(suffix, "official") || contains_ci(suffix, "lyrics") || contains_ci(suffix, "video") ||
+                contains_ci(suffix, "audio") || contains_ci(suffix, "mv") || suffix.contains("歌词")) {
                 title = trim(title.substr(0, pos));
             }
         }
@@ -1135,7 +1135,7 @@ namespace july::bili {
         cards.reserve(30);
         for (int page = 1; page <= 2; ++page) {
             auto body = co_await client.get("/x/web-interface/region/feed/rcmd",
-                                           {{"display_id", std::to_string(page)}, {"request_cnt", "15"}, {"from_region", "1003"}, {"device", "web"}, {"plat", "30"}}, false);
+                                            {{"display_id", std::to_string(page)}, {"request_cnt", "15"}, {"from_region", "1003"}, {"device", "web"}, {"plat", "30"}}, false);
             auto data = std::move(body).and_then(data_of);
             if (!data) {
                 if (!cards.empty()) {

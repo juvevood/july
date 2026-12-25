@@ -2671,7 +2671,8 @@ TEST_CASE("AMLL and LRCLIB candidates preserve word spans and translations") {
             return test::ok(R"([{"titles":["Demo"],"artists":["A"],"file":"sample.ttml"}])");
         }
         if (request.starts_with("GET /raw-lyrics/sample.ttml")) {
-            return test::ok(R"(<tt><body><p begin="1s"><span begin="00:01.000" end="1450ms">甲</span><span begin="1.45s" end="2s">乙</span><span ttm:role="x-translation">Example</span></p></body></tt>)");
+            return test::ok(
+                R"(<tt><body><p begin="1s"><span begin="00:01.000" end="1450ms">甲</span><span begin="1.45s" end="2s">乙</span><span ttm:role="x-translation">Example</span></p></body></tt>)");
         }
         return test::ok(R"([{"trackName":"Demo","artistName":"A","duration":10,"syncedLyrics":"[00:01.00]example"}])");
     });

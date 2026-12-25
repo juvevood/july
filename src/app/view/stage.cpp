@@ -196,7 +196,10 @@ namespace july {
             menu.push_back({});
             const bool align = env_.config.playback.lyric_align;
             menu.push_back({.label = std::string(july::tr("Auto-align lyrics")),
-                            .action = [this, align] { shell_.set_setting("playback", "lyric_align", align ? "false" : "true"); },
+                            .action =
+                                [this, align] {
+                                    shell_.set_setting("playback", "lyric_align", align ? "false" : "true");
+                                },
                             .checked = align});
             const Track song = *cur;
             menu.push_back({"captions", std::string(july::tr("Switch lyrics")), [this, &ui, song] {
@@ -877,8 +880,7 @@ namespace july {
         // The secondary tracks keep their proportion to the lines they follow.
         const float grow = base_size / lyric_size;
         const TextStyle main{.size = t.fs(base_size), .features = text::semibold | text::lyrics}, roma{.size = std::round(t.fs(type::label) * grow), .features = text::lyrics};
-        const float main_lh = std::round(main.size * 1.45f), roma_lh = std::round(roma.size * 1.45f), gap = std::round(20 * grow),
-                    soft = main.size * 0.48f;
+        const float main_lh = std::round(main.size * 1.45f), roma_lh = std::round(roma.size * 1.45f), gap = std::round(20 * grow), soft = main.size * 0.48f;
         const uint64_t serial = playback_.lyrics_serial();
         if (layout_serial_ != serial) {
             layout_ = std::vector<Block>{};
@@ -1439,7 +1441,10 @@ namespace july {
                 if (has_r) {
                     items.push_back({});
                     items.push_back({.label = std::string(july::tr("Romanization")),
-                                     .action = [this] { cycle_aux(); },
+                                     .action =
+                                         [this] {
+                                             cycle_aux();
+                                         },
                                      .checked = wants_romanization(aux_)});
                 }
                 lyric_actions(ui, items);

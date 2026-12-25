@@ -1177,8 +1177,8 @@ namespace july {
             return;
         }
         alignment_token_ = std::make_shared<int>();
-        alignment_worker_ = std::jthread([this, &loop = env_.loop, token = std::weak_ptr(alignment_token_), spool, key = alignment_key_,
-                                          serial = lyrics_serial_, lines = lyrics_](std::stop_token stop) mutable {
+        alignment_worker_ = std::jthread([this, &loop = env_.loop, token = std::weak_ptr(alignment_token_), spool, key = alignment_key_, serial = lyrics_serial_,
+                                          lines = lyrics_](std::stop_token stop) mutable {
             auto decoder = audio::open_decoder(*spool, key);
             if (decoder && align_lyrics(**decoder, lines, stop)) {
                 loop.post([this, token, serial, lines = std::move(lines)]() mutable {

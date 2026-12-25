@@ -549,8 +549,7 @@ namespace july {
 
             static const Config::Shortcuts default_bindings;
             const bool modified = sc != default_bindings;
-            if (dialog_title(u, r, july::tr("Keyboard shortcuts"), {}, u.id("sc-reset"), modified ? july::tr("Reset") : std::string_view{}, ui::ButtonKind::ghost,
-                             "rotate-ccw")) {
+            if (dialog_title(u, r, july::tr("Keyboard shortcuts"), {}, u.id("sc-reset"), modified ? july::tr("Reset") : std::string_view{}, ui::ButtonKind::ghost, "rotate-ccw")) {
                 st.recording.reset();
                 std::inplace_vector<SettingChange, 20> defaults;
                 defaults.push_back({"shortcuts", "single_key", "true"});

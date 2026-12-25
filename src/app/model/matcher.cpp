@@ -666,8 +666,8 @@ namespace july {
             if (candidate.lines.empty()) {
                 co_return PlatformLyrics{};
             }
-            co_return PlatformLyrics{.match = FallbackLyrics{std::move(candidate.track), std::move(candidate.lines)}, .word_timed = candidate.word_timed,
-                                     .quality = candidate.has_romanization};
+            co_return PlatformLyrics{
+                .match = FallbackLyrics{std::move(candidate.track), std::move(candidate.lines)}, .word_timed = candidate.word_timed, .quality = candidate.has_romanization};
         }
 
         Task<PlatformLyrics> lookup_platform_lyrics(Env &env, SourceKey key, const LyricSearch &search, bool need_word_timing) {

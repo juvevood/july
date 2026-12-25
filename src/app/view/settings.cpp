@@ -1248,8 +1248,8 @@ namespace july {
                           env_.config.playback.auto_fallback, "playback", "auto_fallback", false, false);
         rows.bool_setting("lyric-fallback", july::tr("Cross-platform lyrics fallback"), july::tr("Look up lyrics or word timing on other platforms when missing"),
                           env_.config.playback.lyric_fallback, "playback", "lyric_fallback", false, false);
-        rows.bool_setting("lyric-align", july::tr("Auto-align lyrics"), july::tr("Estimate word timing from buffered audio on this device"),
-                          env_.config.playback.lyric_align, "playback", "lyric_align", false, false);
+        rows.bool_setting("lyric-align", july::tr("Auto-align lyrics"), july::tr("Estimate word timing from buffered audio on this device"), env_.config.playback.lyric_align,
+                          "playback", "lyric_align", false, false);
         const bool has_dislikes = browser_.supports(Page::dislikes, browser_.active(), browser_.active_key().instance);
         rows.bool_setting("normalize", july::tr("Volume normalization"), july::tr("Even out loudness between songs"), norm_now, "playback", "normalize", false, !has_dislikes);
         if (has_dislikes && rows.button("open-dislikes", july::tr("Disliked"), july::tr("Manage what you hear in recommendations"), july::tr("Open"), "thumbs-down", false, true)) {

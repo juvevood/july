@@ -117,7 +117,7 @@ namespace july {
             };
             return equal(field) || std::ranges::any_of(json::array(field), equal);
         }
-    }
+    } // namespace
 
     std::vector<LyricLine> parse_amll(std::string_view xml) {
         if (xml.empty() || xml.size() > (2u << 20)) {
@@ -132,11 +132,14 @@ namespace july {
         if (xml.contains("<!DOCTYPE")) {
             return {};
         }
-        XML_SetElementHandler(parser.get(), [](void *p, const char *name, const char **attrs) {
-            static_cast<Paragraph *>(p)->begin(name, attrs);
-        }, [](void *p, const char *) {
-            static_cast<Paragraph *>(p)->finish();
-        });
+        XML_SetElementHandler(
+            parser.get(),
+            [](void *p, const char *name, const char **attrs) {
+                static_cast<Paragraph *>(p)->begin(name, attrs);
+            },
+            [](void *p, const char *) {
+                static_cast<Paragraph *>(p)->finish();
+            });
         XML_SetCharacterDataHandler(parser.get(), [](void *p, const char *data, int n) {
             auto &s = *static_cast<Paragraph *>(p);
             if (s.aux) {
@@ -211,4 +214,4 @@ namespace july {
         result.has_romanization = has_romanization(result.lines);
         co_return result;
     }
-}
+} // namespace july
