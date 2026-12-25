@@ -314,7 +314,7 @@ namespace july {
         Kind kind;
         std::string_view row_id, title, hint, key, fallback, sample;
         std::string text::FontSpec::*member;
-        std::inplace_vector<std::string_view, 4> filters;
+        std::inplace_vector<const char *, 4> filters;
     };
 
     void SettingsPage::open_font_picker(ui::Ui &ui, const FontSlot &spec) {
@@ -1093,7 +1093,7 @@ namespace july {
             }
         }
 
-        static const std::array<FontSlot, 4> font_slot_specs{{
+        static constexpr std::array<FontSlot, 4> font_slot_specs{{
             {FontSlot::Kind::latin,
              "font-latin",
              "Latin font",
