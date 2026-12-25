@@ -19,6 +19,25 @@ sed -i 's/^Icon=.*/Icon=july/' "$bundle/share/applications/july.desktop"
 version=$("$bundle/bin/july" --version)
 version=${version#july }
 [[ -z ${TAG:-} || $TAG == "v$version" ]] || { echo "Tag $TAG does not match $version" >&2; exit 1; }
+
+# Bundle application libraries while keeping the desktop session, graphics
+# driver, and glibc supplied by the host.
+mkdir -p "$bundle/lib"
+while IFS= read -r library; do
+    case ${library##*/} in
+        libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|ld-linux*.so.*|libwayland*.so.*|libvulkan*.so.*|libpipewire*.so.*|libspa-*.so.*)
+            continue
+            ;;
+    esac
+    cp -L "$library" "$bundle/lib/${library##*/}"
+done < <(ldd "$bundle/bin/july" | awk '/=> \/|^[[:space:]]*\// {print $3 ~ /^\// ? $3 : $1}' | sort -u)
+
+# Resolve copied shared libraries and FFmpeg's private libraries beside themselves.
+while IFS= read -r -d '' library; do
+    patchelf --set-rpath '$ORIGIN' "$library"
+done < <(find "$bundle/lib" "$bundle/lib/july" -type f -name '*.so*' -print0)
+patchelf --set-rpath '$ORIGIN/../lib:$ORIGIN/../lib/july' "$bundle/bin/july"
+
 ldd "$bundle/bin/july" | awk '/=>/ {print $1}' | sort -u > "$bundle/runtime-libraries.txt"
 mkdir -p dist
 tar -czf "dist/july-v$version-linux-$arch.tar.gz" -C "$stage" july
