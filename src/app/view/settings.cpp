@@ -1427,10 +1427,8 @@ namespace july {
         auto &p = ui.painter();
         auto &desktop = shell_.desktop;
 
-        // The lyrics as they show on the desktop, then the choice of style. The stage is as tall as the island opened, so
-        // pointing at the island moves nothing under it. Turning lyrics on belongs to the player bar and its shortcut.
-        constexpr float edge = 12, island_open_h = 250;
-        const Rect stage = rows.row(island_open_h + 2 * edge + lyrics_extra_h_, true, false);
+        // The choice of style, then the lyrics as they show on the desktop. Turning them on belongs to the player bar and
+        // its shortcut.
         {
             const std::array styles{july::tr("Floating lyrics"), july::tr("Dynamic Island")};
             int style = desktop.is_island() ? 1 : 0;
@@ -1450,26 +1448,22 @@ namespace july {
         }
 
         if (rows.visible(stage)) {
-            // A plain ground, down over the next row's hairline. In a light theme only the white words need a dark one.
+            // A plain ground. In a light theme only the white words need a dark one.
             const auto &t = ui.theme();
-            const float depth = t.dark ? 0.2f : std::lerp(0.72f, 0.04f, island_k);
-            p.rect({stage.x, stage.y, stage.w, stage.h + 1}, t.bg.mix(t.text, depth), {rows.radius, rows.radius, 0, 0});
+            p.rect(stage, t.bg.mix(t.text, t.dark ? 0.2f : std::lerp(0.84f, 0.04f, island_k)), t.radius_sheet());
             ui.push_clip(stage);
             UseTheme on_desktop(ui, preview);
-            float extra_h = 0;
             if (island_k < 1) {
                 Fade fade(p, 1 - island_k);
-                extra_h = std::round((1 - island_k) * std::max(0.f, desktop.floating(ui, stage, false).h - island_open_h));
+                if (const float h = desktop.floating(ui, stage, false).h; h != std::exchange(lyrics_h_, h)) {
+                    ui.redraw();
+                }
             }
             if (island_k > 0) {
                 Fade fade(p, island_k);
                 desktop.island(ui, stage, false);
             }
             ui.pop_clip();
-            if (extra_h != lyrics_extra_h_) {
-                lyrics_extra_h_ = extra_h;
-                ui.redraw();
-            }
         }
     }
 
