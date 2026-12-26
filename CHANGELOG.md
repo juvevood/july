@@ -14,6 +14,13 @@
 * Apply configured sung and unsung lyric colors consistently in previews and lyric views.
 * Strengthen cover-derived color adaptation in the lyric-stage background.
 
+## [0.1.19](https://github.com/juvevood/july/compare/v0.1.18...v0.1.19) (2026-12-26)
+
+
+### Features
+
+* polish lyrics stage and update FFmpeg ([#14](https://github.com/juvevood/july/issues/14)) ([7d590cf](https://github.com/juvevood/july/commit/7d590cf11d33280af4573288673b48ce1b282800))
+
 ## [0.1.18](https://github.com/juvevood/july/compare/v0.1.17...v0.1.18) (2026-12-25)
 
 
