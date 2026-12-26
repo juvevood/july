@@ -7,6 +7,10 @@ case "$(uname -m)" in
     *) echo "Unsupported Linux architecture" >&2; exit 1 ;;
 esac
 
+version=$(sed -nE 's/^project\(july VERSION ([0-9]+\.[0-9]+\.[0-9]+) .*/\1/p' CMakeLists.txt)
+[[ -n $version ]] || { echo "Cannot read July version from CMakeLists.txt" >&2; exit 1; }
+[[ -z ${TAG:-} || $TAG == "v$version" ]] || { echo "Tag $TAG does not match $version" >&2; exit 1; }
+
 cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_TESTING=OFF -DJULY_NATIVE=OFF -DJULY_LTO=OFF
 cmake --build build-linux --target july --parallel 2
@@ -16,9 +20,8 @@ trap 'rm -rf "$stage"' EXIT
 DESTDIR="$stage" cmake --install build-linux --prefix /july --strip
 bundle="$stage/july"
 sed -i 's/^Icon=.*/Icon=july/' "$bundle/share/applications/july.desktop"
-version=$("$bundle/bin/july" --version)
-version=${version#july }
-[[ -z ${TAG:-} || $TAG == "v$version" ]] || { echo "Tag $TAG does not match $version" >&2; exit 1; }
+binary_version=$("$bundle/bin/july" --version)
+[[ $binary_version == "july $version" ]] || { echo "Binary version $binary_version does not match $version" >&2; exit 1; }
 
 # Bundle application libraries while keeping the desktop session, graphics
 # driver, and glibc supplied by the host.
