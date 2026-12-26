@@ -15,6 +15,30 @@
 
 namespace july {
 
+    namespace {
+
+        void consume_counter(int fd) {
+            uint64_t value;
+            ssize_t count;
+            do {
+                count = read(fd, &value, sizeof value);
+            } while (count < 0 && errno == EINTR);
+            if (count != sizeof value && !(count < 0 && errno == EAGAIN)) {
+                log::error("event counter read failed: {}", count < 0 ? std::strerror(errno) : "short read");
+            }
+        }
+
+        bool signal_counter(int fd) {
+            const uint64_t one = 1;
+            ssize_t count;
+            do {
+                count = write(fd, &one, sizeof one);
+            } while (count < 0 && errno == EINTR);
+            return count == sizeof one || (count < 0 && errno == EAGAIN);
+        }
+
+    } // namespace
+
     Loop::Loop()
     : epoll_(epoll_create1(EPOLL_CLOEXEC)),
       timerfd_(timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)),
@@ -24,14 +48,12 @@ namespace july {
             std::exit(1);
         }
         watch(timerfd_, EPOLLIN, [this](uint32_t) {
-            uint64_t n;
-            static_cast<void>(read(timerfd_, &n, sizeof n));
+            consume_counter(timerfd_);
             armed_deadline_ = Clock::time_point::max();
             run_timers();
         });
         watch(eventfd_, EPOLLIN, [this](uint32_t) {
-            uint64_t n;
-            static_cast<void>(read(eventfd_, &n, sizeof n));
+            consume_counter(eventfd_);
             run_posted();
         });
     }
@@ -144,8 +166,9 @@ namespace july {
             posted_.push_back(std::move(fn));
         }
         if (wake) {
-            uint64_t one = 1;
-            write(eventfd_, &one, sizeof one);
+            if (!signal_counter(eventfd_)) {
+                log::error("event loop wakeup failed: {}", std::strerror(errno));
+            }
         }
     }
 

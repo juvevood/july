@@ -4,6 +4,7 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -158,8 +159,12 @@ int main(int argc, char **argv) {
     july::gfx::select_driver(config.config.gpu.device);
     loop.watch(sfd, EPOLLIN, [&](uint32_t) {
         signalfd_siginfo info;
-        read(sfd, &info, sizeof info);
-        loop.quit();
+        const ssize_t count = read(sfd, &info, sizeof info);
+        if (count == sizeof info) {
+            loop.quit();
+        } else if (!(count < 0 && (errno == EAGAIN || errno == EINTR))) {
+            july::log::error("signal fd read failed");
+        }
     });
     bool purge = false;
     {
