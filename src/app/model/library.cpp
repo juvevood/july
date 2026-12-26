@@ -534,8 +534,7 @@ namespace july {
             emit({.kind = Event::Kind::playlist_deleted, .source = sk.source, .instance = sk.instance, .playlist = &playlist});
             env_.notify(july::trf("Deleted playlist {}", playlist.title), "trash");
         } else {
-            env_.notify(result ? std::string(july::tr("Playlist was not deleted")) : july::trf("Could not delete playlist: {}", july::tr(result.error())), "triangle-alert",
-                        true);
+            env_.notify(result ? std::string(july::tr("Playlist was not deleted")) : july::trf("Could not delete playlist: {}", july::tr(result.error())), "triangle-alert", true);
         }
     }
 

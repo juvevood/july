@@ -491,8 +491,8 @@ namespace july {
                                        const auto &liked = shelf().liked;
                                        const auto &list = browser_.route().list;
                                        const auto *info = list ? list->playlist.get() : nullptr;
-                                       shell_.toggle_comments(liked.source, Subject::playlist, liked.thread.empty() ? liked.id : liked.thread,
-                                                              std::string(july::tr("Liked songs")), info && !info->cover.empty() ? info->cover : liked.cover);
+                                       shell_.toggle_comments(liked.source, Subject::playlist, liked.thread.empty() ? liked.id : liked.thread, std::string(july::tr("Liked songs")),
+                                                              info && !info->cover.empty() ? info->cover : liked.cover);
                                    },
                                    active ? ui::ButtonKind::tonal : ui::ButtonKind::secondary});
             }

@@ -60,6 +60,7 @@
 
             nativeBuildInputs = with pkgs; [
               cmake
+              clang-tools
               ninja
               pkg-config
               shaderc

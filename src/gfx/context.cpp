@@ -67,7 +67,7 @@ namespace july::gfx {
                 validation |= std::string_view(l.layerName) == "VK_LAYER_KHRONOS_validation";
             }
             if (!validation) {
-                log::info("validation layer not installed (pacman -S vulkan-validation-layers)");
+                log::info("Vulkan validation layer VK_LAYER_KHRONOS_validation is not installed");
             }
         }
 

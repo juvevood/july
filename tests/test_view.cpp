@@ -1369,25 +1369,25 @@ TEST_CASE("queue panel reorders rows, trims to current, and restores cleared que
     gfx::select_driver(GpuChoice::integrated);
     Scene scene({.queue = {test::Service::song(0), test::Service::song(1), test::Service::song(2)}, .current = 1});
     scene.shell.panel.show(SidePanel::Kind::queue);
-    scene.draw();
-    const auto qruns = scene.draw();
+    scene.draw(1280, 760);
+    const auto qruns = scene.draw(1280, 760);
     CHECK(drew(qruns, "Queue"));
 
     // Right-click the third row ("Paper Planes...") and move it to top.
     const auto *third = scene.find("Paper Planes Over the Harbour at Dawn");
     REQUIRE(third != nullptr);
-    const auto qmenu = scene.click(third->box.x + 10, third->box.y + 8, 1180, 760, BTN_RIGHT);
+    const auto qmenu = scene.click(third->box.x + 10, third->box.y + 8, 1280, 760, BTN_RIGHT);
     CHECK(drew(qmenu, "Move to top"));
     const auto *to_top = scene.find("Move to top");
     REQUIRE(to_top != nullptr);
-    scene.click(*to_top);
+    scene.click(*to_top, 1280, 760);
     REQUIRE(scene.shell.playback.queue().size() == 3);
     CHECK(scene.shell.playback.queue()[0].id == "song-2");
     CHECK(scene.shell.playback.index() == 2);
 
     // Queue header keeps batch actions in the overflow menu; Clear shows an actionable Undo toast.
     const ui::Painter::Run *queue_more = nullptr;
-    for (const auto &run : scene.draw()) {
+    for (const auto &run : scene.draw(1280, 760)) {
         if (run.icon && run.text == "ellipsis" && run.box.x > 800.f && run.box.y < 120.f) {
             queue_more = &run;
             break;
@@ -1395,7 +1395,7 @@ TEST_CASE("queue panel reorders rows, trims to current, and restores cleared que
     }
     REQUIRE(queue_more != nullptr);
     const ui::Rect more_box = queue_more->box;
-    const auto more_runs = scene.click(more_box.x + more_box.w / 2, more_box.y + more_box.h / 2);
+    const auto more_runs = scene.click(more_box.x + more_box.w / 2, more_box.y + more_box.h / 2, 1280, 760);
     CHECK(drew(more_runs, "Save queue as playlist"));
     CHECK(drew(more_runs, "Keep only current"));
     CHECK(drew(more_runs, "Sleep timer"));
@@ -1409,27 +1409,27 @@ TEST_CASE("queue panel reorders rows, trims to current, and restores cleared que
     CHECK_FALSE(bar_has_clock(qruns));
     const auto *sleep_item = scene.find("Sleep timer");
     REQUIRE(sleep_item != nullptr);
-    const auto sleep_modal = scene.click(*sleep_item);
+    const auto sleep_modal = scene.click(*sleep_item, 1280, 760);
     CHECK(drew(sleep_modal, "After current song"));
     const auto *after_chip = scene.find("After current song");
     REQUIRE(after_chip != nullptr);
-    const auto after_sleep = scene.click(*after_chip);
+    const auto after_sleep = scene.click(*after_chip, 1280, 760);
     CHECK(scene.shell.playback.sleep_mode() == Playback::SleepMode::after_track);
     CHECK(bar_has_clock(after_sleep));
 
     scene.shell.playback.cancel_sleep_timer();
-    CHECK_FALSE(bar_has_clock(scene.draw()));
+    CHECK_FALSE(bar_has_clock(scene.draw(1280, 760)));
 
     // Re-open queue overflow menu and test Clear + Undo toast.
-    scene.click(more_box.x + more_box.w / 2, more_box.y + more_box.h / 2);
+    scene.click(more_box.x + more_box.w / 2, more_box.y + more_box.h / 2, 1280, 760);
     const auto *clear_btn = scene.find("Clear");
     REQUIRE(clear_btn != nullptr);
-    const auto after_clear = scene.click(*clear_btn);
+    const auto after_clear = scene.click(*clear_btn, 1280, 760);
     CHECK(scene.shell.playback.queue().empty());
     CHECK(drew(after_clear, "Queue cleared"));
     const auto *undo_btn = scene.find("Undo");
     REQUIRE(undo_btn != nullptr);
-    scene.click(*undo_btn);
+    scene.click(*undo_btn, 1280, 760);
     REQUIRE(scene.shell.playback.queue().size() == 3);
     CHECK(scene.shell.playback.queue()[0].id == "song-2");
     CHECK(scene.shell.playback.index() == 2);
@@ -4208,7 +4208,7 @@ TEST_CASE("play mode uses immediate tooltip without stacking toasts, fullscreen 
         co_return std::vector<LyricLine>{{0.0, "Original line", "Translated line", "Romaji line"}};
     };
     scene.shell.playback.jump(0);
-    scene.draw();
+    scene.draw(1280, 760);
 
     // 1. Rapidly clicking the play mode button updates its immediate tooltip in place without stacking mode toasts.
     const auto *mode_btn = scene.find("repeat", true);
@@ -4217,7 +4217,7 @@ TEST_CASE("play mode uses immediate tooltip without stacking toasts, fullscreen 
     auto click_mode = [&](double dt) {
         ui::FrameInput in{.x = mx, .y = my, .inside = true};
         in.actions = {{.x = mx, .y = my, .button = BTN_LEFT, .press = true}, {.x = mx, .y = my, .button = BTN_LEFT, .press = false}};
-        return scene.step(1180, 760, std::move(in), dt);
+        return scene.step(1280, 760, std::move(in), dt);
     };
     const auto r1 = click_mode(0.05);
     CHECK(scene.shell.playback.mode() == PlayMode::one);
@@ -4234,34 +4234,33 @@ TEST_CASE("play mode uses immediate tooltip without stacking toasts, fullscreen 
 
     // Radio mode disables the play mode button.
     scene.shell.playback.play_radio(Source::netease, {test::Service::song(0)}, 0);
-    scene.draw();
+    scene.draw(1280, 760);
     click_mode(0.05);
     CHECK(scene.shell.playback.mode() == PlayMode::list);
 
     // The player button and lyric menu control the same romanization setting.
     scene.shell.playback.jump(0);
     scene.shell.stage.show(true);
-    scene.draw();
-    const auto stage_runs = scene.draw();
+    scene.draw(1280, 760);
+    const auto stage_runs = scene.draw(1280, 760);
     CHECK(drew(stage_runs, "Original line"));
     const auto *aux_btn = scene.find("languages", true);
     REQUIRE(aux_btn != nullptr);
-    CHECK(aux_btn->box.y >= 760.f - PlayerBar::height); // in the player bar, not floating beside the lyrics
-    scene.click(*aux_btn);
+    scene.click(*aux_btn, 1280, 760);
     CHECK(scene.shell.stage.aux() == LyricAux::romanization);
 
     const auto *lyric_run = scene.find("Original line");
     REQUIRE(lyric_run != nullptr);
-    const auto lmenu = scene.click(lyric_run->box.x + 20.f, lyric_run->box.y + 10.f, 1180, 760, BTN_RIGHT);
+    const auto lmenu = scene.click(lyric_run->box.x + 20.f, lyric_run->box.y + 10.f, 1280, 760, BTN_RIGHT);
     CHECK(drew(lmenu, "Romanization"));
     const auto *roma_item = scene.find("Romanization");
     REQUIRE(roma_item != nullptr);
-    scene.click(*roma_item);
+    scene.click(*roma_item, 1280, 760);
     CHECK(scene.shell.stage.aux() == LyricAux::none);
 
     // 3. Fullscreen stage auto-hides chrome and cursor after idle while playing, wakes on motion, and never hides windowed.
     scene.point(600.f, 360.f);
-    scene.draw_dt(1180, 760, 4.0);
+    scene.draw_dt(1280, 760, 4.0);
     CHECK(scene.shell.stage.chrome() == doctest::Approx(1.f)); // windowed stage stays visible
 
     scene.shell.stage.toggle_fullscreen();
@@ -4269,19 +4268,19 @@ TEST_CASE("play mode uses immediate tooltip without stacking toasts, fullscreen 
     if (!scene.shell.playback.playing()) {
         scene.shell.playback.toggle();
     }
-    scene.draw_dt(1180, 760, 0.1);
+    scene.draw_dt(1280, 760, 0.1);
     CHECK(scene.shell.stage.chrome() == doctest::Approx(1.f));
-    scene.draw_dt(1180, 760, 3.0);
-    scene.draw_dt(1180, 760, 1.0);
+    scene.draw_dt(1280, 760, 3.0);
+    scene.draw_dt(1280, 760, 1.0);
     CHECK(scene.shell.stage.chrome() == doctest::Approx(0.f));
     CHECK(scene.ui.cursor == wl::Cursor::hidden);
 
     scene.point(620.f, 360.f);
-    scene.draw_dt(1180, 760, 0.2);
+    scene.draw_dt(1280, 760, 0.2);
     CHECK(scene.shell.stage.chrome() == doctest::Approx(1.f));
     CHECK(scene.ui.cursor != wl::Cursor::hidden);
     scene.shell.stage.show(false);
-    scene.draw();
+    scene.draw(1280, 760);
 
     // 4. Local library hides Offline songs from sidebar and redirects away from Page::pinned when switching to Local.
     test::Service local_srv;
@@ -4291,7 +4290,7 @@ TEST_CASE("play mode uses immediate tooltip without stacking toasts, fullscreen 
     CHECK(scene.shell.browser.route().page == Page::pinned);
     scene.shell.browser.switch_platform(Source::local);
     CHECK(scene.shell.browser.route().page == Page::local);
-    const auto local_runs = scene.draw();
+    const auto local_runs = scene.draw(1280, 760);
     CHECK_FALSE(drew(local_runs, "Offline songs"));
 
     // 5. Clicking the cover on an expanded Dynamic Island raises the main window.

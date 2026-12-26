@@ -210,7 +210,7 @@ namespace july::kugou {
 
         // Register this Linux client with its persistent ID; no phone hardware or sensor data is claimed.
         json::Value device{{"availableRamSize", 0}, {"availableRomSize", 0},    {"availableSDSize", 0}, {"basebandVer", ""}, {"batteryLevel", 0}, {"batteryStatus", 1},
-                           {"brand", "Linux"},      {"buildSerial", "unknown"}, {"device", "july"},    {"imei", ""},        {"imsi", ""},        {"manufacturer", ""},
+                           {"brand", "Linux"},      {"buildSerial", "unknown"}, {"device", "july"},     {"imei", ""},        {"imsi", ""},        {"manufacturer", ""},
                            {"uuid", get("mid")}};
         for (auto sensor : {"accelerometer", "gravity", "gyroscope", "light", "magnetic", "orientation", "pressure", "step_counter", "temperature"}) {
             device[sensor] = false;

@@ -247,6 +247,11 @@ add_executable(july-probe tools/july-probe.cpp)
 target_link_libraries(july-probe PRIVATE july_base PkgConfig::QRENCODE glaze)
 
 if(BUILD_TESTING)
+    find_program(JULY_CLANG_FORMAT clang-format REQUIRED)
+    file(GLOB_RECURSE JULY_FORMAT_SOURCES CONFIGURE_DEPENDS
+        src/*.cpp src/*.hpp tests/*.cpp tests/*.hpp tools/*.cpp tools/*.hpp)
+    add_test(NAME clang_format COMMAND ${JULY_CLANG_FORMAT} --style=file --dry-run --Werror ${JULY_FORMAT_SOURCES})
+
     add_library(july_test_main OBJECT tests/main.cpp)
     target_link_libraries(july_test_main PUBLIC doctest::doctest PRIVATE july_base)
 

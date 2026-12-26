@@ -1208,6 +1208,10 @@ TEST_CASE("wayland window toggles xdg_toplevel fullscreen state and drops CSD sh
                            [&](std::optional<bool>) {
                                g.loop.quit();
                            },
+                       .frame =
+                           [&] {
+                               g.loop.quit();
+                           },
                        .pointer = [](const wl::PointerEvent &) {},
                        .key = [](const wl::KeyEvent &) {},
                        .focus = [](bool) {},
@@ -1235,26 +1239,33 @@ TEST_CASE("wayland window toggles xdg_toplevel fullscreen state and drops CSD sh
         g.loop.cancel(timeout);
     };
 
-    const int before_w = window.width(), before_h = window.height();
+    // Mapping lets a tiling compositor choose the window geometry before fullscreen begins.
     present_once();
-    CHECK_FALSE(window.fullscreen());
-    CHECK(window.normal_size() == std::pair{before_w, before_h});
-    if (window.client_side()) {
-        CHECK(window.margin() == 28);
+    bool expired = false;
+    const auto timeout = g.loop.after(2s, [&] {
+        expired = true;
+        g.loop.quit();
+    });
+    while (!expired && window.frame_pending()) {
+        g.loop.run();
     }
+    g.loop.cancel(timeout);
+    REQUIRE_FALSE(window.frame_pending());
+    present_once();
+    const int before_w = window.width(), before_h = window.height(), before_margin = window.margin();
+    const auto before_normal = window.normal_size();
+    CHECK_FALSE(window.fullscreen());
 
     toggle(true);
     CHECK(window.fullscreen());
     CHECK(window.margin() == 0);
-    CHECK(window.normal_size() == std::pair{before_w, before_h});
+    CHECK(window.normal_size() == before_normal);
 
     toggle(false);
     CHECK_FALSE(window.fullscreen());
     CHECK(window.width() == before_w);
     CHECK(window.height() == before_h);
-    if (window.client_side()) {
-        CHECK(window.margin() == 28);
-    }
+    CHECK(window.margin() == before_margin);
     g.renderer.destroy_target(target);
 }
 
