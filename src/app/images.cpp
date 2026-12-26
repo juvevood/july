@@ -768,7 +768,7 @@ namespace july {
             ++in_flight_;
             background_in_flight_ += priority == Priority::background;
             const uint32_t tier = key.variant & ~whole;
-            if (key.text.starts_with("file://") || key.text.starts_with('/')) {
+            if (key.text.starts_with("file://") || (key.text.starts_with('/') && !key.text.starts_with("//"))) {
                 auto path = paths::expand_user_path(key.text);
                 start_file_load(std::move(key), ticket, priority, false, {}, {}, std::move(path));
                 continue;

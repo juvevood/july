@@ -935,6 +935,9 @@ namespace july {
                     if (page == Page::playlist && info->collected) {
                         info->collected = library_.reconcile({card.source, card.instance}, Library::Preference::playlist, card.id, *info->collected, revision);
                     }
+                    if (info->cover.empty() && (page == Page::liked ? lib.liked.cover.empty() : card.cover.empty())) {
+                        info->cover = std::string(first_track_cover(*r));
+                    }
                     list->playlist = std::make_shared<PlaylistInfo>(std::move(*info));
                     if (page == Page::playlist) {
                         each_route([&](Route &route) {
@@ -944,7 +947,7 @@ namespace july {
                         });
                     } else {
                         if (!list->playlist->cover.empty()) {
-                            lib.liked.cover = list->playlist->cover;
+                            library_.set_liked_cover({card.source, card.instance}, list->playlist->cover, prefetch);
                         }
                         if (list->playlist->commentable) {
                             lib.liked.commentable = *list->playlist->commentable;
