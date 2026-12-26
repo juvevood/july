@@ -729,8 +729,8 @@ namespace july {
                           lyric_text, pose.focus, align, weight, halo);
             float sub_y = top + line_height;
             if (!shown.roma.empty()) {
-                floating_text(ui, anchor, sub_y + roma_sz * 1.05f, shown.roma, nullptr, roma_sz, text_max_w, lyric_text.with_alpha(active ? 0.72f : 0.56f), lyric_text, 0,
-                              align, text::lyrics, halo * 0.6f);
+                floating_text(ui, anchor, sub_y + roma_sz * 1.05f, shown.roma, nullptr, roma_sz, text_max_w, lyric_text.with_alpha(active ? 0.72f : 0.56f), lyric_text, 0, align,
+                              text::lyrics, halo * 0.6f);
                 sub_y += std::round(roma_sz * 1.3f);
             }
             if (!shown.trans.empty()) {

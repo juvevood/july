@@ -1020,10 +1020,10 @@ namespace july {
                 const std::string_view name = s.custom ? std::string_view(s.name) : july::tr(s.name);
                 if (rows.preview(ui.id(s.id), tile, on, {tile.x, tile.bottom() + 8, tile.w, 22}, name,
                                  [&](Rect lifted) {
-                                     const ui::Color accent = t.neutral_accent ? (s.dark ? s.text.mix(s.bg, 0.08f) : s.text.mix(s.surface, 0.10f))
+                                     const ui::Color accent = t.neutral_accent              ? (s.dark ? s.text.mix(s.bg, 0.08f) : s.text.mix(s.surface, 0.10f))
                                                               : theme_cfg.accent == "theme" ? s.accent
-                                                              : t.auto_accent  ? (playback_.current() ? live_auto_accent : s.accent)
-                                                                               : t.accent;
+                                                              : t.auto_accent               ? (playback_.current() ? live_auto_accent : s.accent)
+                                                                                            : t.accent;
                                      theme_mock(ui, lifted, s, accent, t.neutral_accent);
                                      p.rect(lifted, {}, 12, s.border.with_alpha(0.75f), 1);
                                  }) &&
@@ -1071,7 +1071,11 @@ namespace july {
                 },
                 tips);
             if (picked >= 0 && picked != chosen) {
-                shell_.set_setting("theme", "accent", picked == 0 ? "\"auto\"" : picked == 1 ? "\"neutral\"" : picked == 2 ? "\"theme\"" : toml_quote(presets[static_cast<size_t>(picked - 3)].id));
+                shell_.set_setting("theme", "accent",
+                                   picked == 0   ? "\"auto\""
+                                   : picked == 1 ? "\"neutral\""
+                                   : picked == 2 ? "\"theme\""
+                                                 : toml_quote(presets[static_cast<size_t>(picked - 3)].id));
             }
         }
         {

@@ -183,9 +183,15 @@ namespace july {
         };
         const bool has_t = playback_.has_translation(), has_r = playback_.has_romanization();
         add_mode(LyricAux::none, "Off");
-        if (has_t) add_mode(LyricAux::translation, "Translation");
-        if (has_r) add_mode(LyricAux::romanization, "Romanization");
-        if (has_t && has_r) add_mode(LyricAux::both, "Translation & Romanization");
+        if (has_t) {
+            add_mode(LyricAux::translation, "Translation");
+        }
+        if (has_r) {
+            add_mode(LyricAux::romanization, "Romanization");
+        }
+        if (has_t && has_r) {
+            add_mode(LyricAux::both, "Translation & Romanization");
+        }
         lyric_actions(ui, menu);
         ui.open_menu(anchor.x, anchor.y - 6, std::move(menu));
     }
@@ -914,8 +920,10 @@ namespace july {
         const float zoom = std::lerp(fullscreen_ ? lyric_size : fullscreen_lyric_size, base_size, fullscreen_ ? fs_k_ : 1 - fs_k_) / base_size;
         // The secondary tracks keep their proportion to the lines they follow.
         const float grow = base_size / lyric_size;
-        const TextStyle main{.size = t.fs(base_size), .features = text::semibold | text::lyrics}, roma{.size = std::round(t.fs(type::label) * grow), .features = text::lyrics}, trans{.size = std::round(t.fs(type::lead) * grow), .features = text::lyrics};
-        const float main_lh = std::round(main.size * 1.45f), roma_lh = std::round(roma.size * 1.45f), trans_lh = std::round(trans.size * 1.45f), gap = std::round(20 * grow), soft = main.size * 0.48f;
+        const TextStyle main{.size = t.fs(base_size), .features = text::semibold | text::lyrics}, roma{.size = std::round(t.fs(type::label) * grow), .features = text::lyrics},
+            trans{.size = std::round(t.fs(type::lead) * grow), .features = text::lyrics};
+        const float main_lh = std::round(main.size * 1.45f), roma_lh = std::round(roma.size * 1.45f), trans_lh = std::round(trans.size * 1.45f), gap = std::round(20 * grow),
+                    soft = main.size * 0.48f;
         const uint64_t serial = playback_.lyrics_serial();
         if (layout_serial_ != serial) {
             layout_ = std::vector<Block>{};
@@ -1085,7 +1093,8 @@ namespace july {
             size_t start = 0;
             for (auto &block : layout_) {
                 block.y = y;
-                block.h = static_cast<float>(block.main_end - start) * main_lh + static_cast<float>(block.roma_end - block.main_end) * roma_lh * roma_k + static_cast<float>(block.end - block.roma_end) * trans_lh * trans_k;
+                block.h = static_cast<float>(block.main_end - start) * main_lh + static_cast<float>(block.roma_end - block.main_end) * roma_lh * roma_k +
+                          static_cast<float>(block.end - block.roma_end) * trans_lh * trans_k;
                 y += block.h + gap;
                 start = block.end;
             }
@@ -1487,14 +1496,24 @@ namespace july {
                 }
                 if (has_r || has_t) {
                     items.push_back({});
-                    if (has_t) items.push_back({.label = std::string(july::tr("Translation")), .action = [this] {
-                        const bool on = wants_translation(aux_), r_on = wants_romanization(aux_);
-                        set_aux(!on && r_on ? LyricAux::both : !on ? LyricAux::translation : r_on ? LyricAux::romanization : LyricAux::none);
-                    }, .checked = wants_translation(aux_)});
-                    if (has_r) items.push_back({.label = std::string(july::tr("Romanization")), .action = [this] {
-                        const bool on = wants_romanization(aux_), t_on = wants_translation(aux_);
-                        set_aux(t_on && !on ? LyricAux::both : !on ? LyricAux::romanization : t_on ? LyricAux::translation : LyricAux::none);
-                    }, .checked = wants_romanization(aux_)});
+                    if (has_t) {
+                        items.push_back({.label = std::string(july::tr("Translation")),
+                                         .action =
+                                             [this] {
+                                                 const bool on = wants_translation(aux_), r_on = wants_romanization(aux_);
+                                                 set_aux(!on && r_on ? LyricAux::both : !on ? LyricAux::translation : r_on ? LyricAux::romanization : LyricAux::none);
+                                             },
+                                         .checked = wants_translation(aux_)});
+                    }
+                    if (has_r) {
+                        items.push_back({.label = std::string(july::tr("Romanization")),
+                                         .action =
+                                             [this] {
+                                                 const bool on = wants_romanization(aux_), t_on = wants_translation(aux_);
+                                                 set_aux(t_on && !on ? LyricAux::both : !on ? LyricAux::romanization : t_on ? LyricAux::translation : LyricAux::none);
+                                             },
+                                         .checked = wants_romanization(aux_)});
+                    }
                 }
                 lyric_actions(ui, items);
                 ui.open_menu(it.px, it.py, std::move(items));
