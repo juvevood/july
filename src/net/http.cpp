@@ -595,7 +595,10 @@ namespace july::net {
                     owned->cb.done(status, std::move(err));
                 }
             }
-            curl_multi_poll(multi_, nullptr, 0, static_cast<int>(wait.count()), nullptr);
+            // curl_multi_wakeup is only an optimization. Poll periodically as a fallback
+            // so a command or missed wake cannot leave the network worker idle forever.
+            constexpr auto poll_fallback = std::chrono::milliseconds(100);
+            curl_multi_poll(multi_, nullptr, 0, static_cast<int>(std::min(wait, poll_fallback).count()), nullptr);
         }
     }
 

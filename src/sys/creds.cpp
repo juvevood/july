@@ -20,6 +20,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <exception>
 #include <thread>
 
 #include "core/encoding.hpp"
@@ -303,7 +304,13 @@ namespace july::creds {
             static void signal(const std::shared_ptr<Completion> &c, const Result<void> &res) {
                 c->result = res;
                 const uint64_t one = 1;
-                static_cast<void>(::write(c->efd, &one, sizeof one));
+                ssize_t count;
+                do {
+                    count = ::write(c->efd, &one, sizeof one);
+                } while (count < 0 && errno == EINTR);
+                if (count != sizeof one && !(count < 0 && errno == EAGAIN)) {
+                    std::terminate();
+                }
             }
 
             void submit(Blob blob, uint64_t seq, std::shared_ptr<Completion> done) {
