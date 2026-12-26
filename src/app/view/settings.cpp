@@ -44,7 +44,7 @@ namespace july {
         }};
 
         struct QualitySpec {
-            std::string_view name, badge, detail;
+            std::string_view name, format, detail;
         };
         constexpr std::array<QualitySpec, 6> quality_specs{{
             {"Standard", "128 kbps", "Compact stream for everyday listening"},
@@ -207,7 +207,7 @@ namespace july {
         }
 
         std::optional<Rect> picker(std::string_view id, std::string_view title, std::string_view hint, std::string_view value, bool first, bool last, float max_cw = 200.f,
-                                   uint8_t value_features = text::medium) {
+                                   uint8_t value_features = text::medium, float alpha = 1.f, bool enabled = true) {
             auto &p = ui.painter();
             const auto &t = ui.theme();
             const float cw = std::min(max_cw, w * 0.42f);
@@ -215,6 +215,8 @@ namespace july {
             if (!visible(rr)) {
                 return std::nullopt;
             }
+            Fade dim(p, alpha);
+            ui::Enabled live(ui, enabled, 1);
             caption(rr, title, hint, cw);
             const Rect pill{rr.right() - 20 - cw, rr.y + (rr.h - control::medium) / 2, cw, control::medium};
             const ui::Id pid = ui.id(id);
@@ -1309,6 +1311,7 @@ namespace july {
                 }
                 ui.open_menu(pill->x, pill->bottom() + 6, std::move(menu));
             }
+            ui.open_menu(pill->x, pill->bottom() + 6, std::move(menu));
         }
 
         // 10-band vertical fader bank.
@@ -1619,7 +1622,7 @@ namespace july {
             const auto count_str = july::trf("{}/{} connected", connected_count, account_sources);
             const auto note_st = t.style(type::caption, t.text_dim);
             const float cw = std::ceil(p.measure(count_str, note_st)) + 1;
-            ui.label({rows.x + 4, rows.y, cw, 20}, count_str, note_st);
+            ui.label({rows.x, rows.y, cw, 20}, count_str, note_st);
             if (rows.w - cw > 180) {
                 p.icon("lock", {rows.x + 4 + cw + 14, rows.y + 4, 12, 12}, t.faint());
                 ui.label({rows.x + 4 + cw + 30, rows.y, rows.w - cw - 34, 20}, july::tr("Sign-ins are encrypted on this device"), t.style(type::caption, t.faint()));
@@ -1713,11 +1716,8 @@ namespace july {
             }
             if (account && account->vip) {
                 const auto vip_st = t.style(type::micro, t.accent, text::semibold);
-                const float vw = std::ceil(p.measure("VIP", vip_st)) + 10;
-                if (bx + vw <= tx + text_w) {
-                    const Rect pill{bx, rr.y + 15, vw, 18};
-                    p.rect(pill, t.accent.with_alpha(0.14f), 9);
-                    ui.label(pill, "VIP", vip_st, Align::center);
+                if (nw + 8 + p.measure("VIP", vip_st) <= text_w) {
+                    p.text(tx + nw + 8, b1, "VIP", vip_st);
                 }
             }
 
@@ -1889,12 +1889,9 @@ namespace july {
                 const float name_w = std::min(std::ceil(p.measure("July", title_st)) + 1, text_w);
                 p.text(tx, b1, "July", title_st, name_w);
                 const auto ver_text = small_format<32>("v{}", upd.current());
-                const auto ver_st = t.style(type::micro, t.text_dim, text::medium | text::tabular_nums);
-                const float vw = std::ceil(p.measure(ver_text, ver_st)) + 14;
-                if (name_w + 8 + vw <= text_w) {
-                    const Rect pill{tx + name_w + 8, std::round(cap_center_y(b1, title_st.size) - 9.f), vw, 18};
-                    p.rect(pill, t.fill(1.25f), 9);
-                    ui.label(pill, ver_text, ver_st, Align::center);
+                const auto ver_st = t.style(type::caption, t.text_dim, text::tabular_nums);
+                if (name_w + 8 + p.measure(ver_text, ver_st) <= text_w) {
+                    p.text(tx + name_w + 8, b1, ver_text, ver_st);
                 }
 
                 std::string status_str;
