@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+* Restore translation and romanization controls across stage lyrics and lyric cards.
+* Add a theme-following accent option and use each selected scheme's accent by default.
+* Upgrade the bundled FFmpeg source to 9.1.
+
+### Fixes
+
+* Refine responsive playback controls and align the integrated tool row with transport controls.
+* Apply configured sung and unsung lyric colors consistently in previews and lyric views.
+* Strengthen cover-derived color adaptation in the lyric-stage background.
+
 ## [0.1.18](https://github.com/juvevood/july/compare/v0.1.17...v0.1.18) (2026-12-25)
 
 

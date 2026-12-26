@@ -1021,6 +1021,7 @@ namespace july {
                 if (rows.preview(ui.id(s.id), tile, on, {tile.x, tile.bottom() + 8, tile.w, 22}, name,
                                  [&](Rect lifted) {
                                      const ui::Color accent = t.neutral_accent ? (s.dark ? s.text.mix(s.bg, 0.08f) : s.text.mix(s.surface, 0.10f))
+                                                              : theme_cfg.accent == "theme" ? s.accent
                                                               : t.auto_accent  ? (playback_.current() ? live_auto_accent : s.accent)
                                                                                : t.accent;
                                      theme_mock(ui, lifted, s, accent, t.neutral_accent);
@@ -1033,20 +1034,20 @@ namespace july {
             ui.pop_id();
         }
 
-        // Card 2: Accent color (auto / neutral / tuned presets), text size, motion, progress bar.
+        // Card 2: Accent color (theme / auto / neutral / tuned presets), text size, motion, progress bar.
         {
             const auto presets = ui::accent_presets();
-            int chosen = theme_cfg.accent == "auto" ? 0 : theme_cfg.accent == "neutral" ? 1 : -1;
-            std::inplace_vector<std::string_view, 12> tips{july::tr("Follows the album cover"), july::tr("Monochrome highlights")};
+            int chosen = theme_cfg.accent == "auto" ? 0 : theme_cfg.accent == "neutral" ? 1 : theme_cfg.accent == "theme" ? 2 : -1;
+            std::inplace_vector<std::string_view, 12> tips{july::tr("Follows the album cover"), july::tr("Monochrome highlights"), july::tr("Follow theme")};
             for (size_t i = 0; i < presets.size(); ++i) {
                 tips.push_back(july::tr(presets[i].name));
                 if (theme_cfg.accent == presets[i].id) {
-                    chosen = static_cast<int>(i + 2);
+                    chosen = static_cast<int>(i + 3);
                 }
             }
             const std::string_view hint = chosen >= 0 ? tips[static_cast<size_t>(chosen)] : std::string_view(theme_cfg.accent);
             const int picked = rows.swatches(
-                "accent", july::tr("Accent color"), hint, presets.size() + 2, chosen, true, false,
+                "accent", july::tr("Accent color"), hint, presets.size() + 3, chosen, true, false,
                 [&](size_t i, Rect s) {
                     if (i == 0) {
                         p.rect(s, live_auto_accent, s.w / 2);
@@ -1062,11 +1063,15 @@ namespace july {
                         p.rect(ui::center(s, s.w * 0.42f, s.w * 0.42f), t.dark ? ui::Color{0.18f, 0.18f, 0.22f, 1} : ui::Color{0.92f, 0.92f, 0.95f, 1}, s.w * 0.21f);
                         return;
                     }
-                    p.rect(s, presets[i - 2].for_mode(t.dark), s.w / 2);
+                    if (i == 2) {
+                        p.rect(s, active.accent, s.w / 2);
+                        return;
+                    }
+                    p.rect(s, presets[i - 3].for_mode(t.dark), s.w / 2);
                 },
                 tips);
             if (picked >= 0 && picked != chosen) {
-                shell_.set_setting("theme", "accent", picked == 0 ? "\"auto\"" : picked == 1 ? "\"neutral\"" : toml_quote(presets[static_cast<size_t>(picked - 2)].id));
+                shell_.set_setting("theme", "accent", picked == 0 ? "\"auto\"" : picked == 1 ? "\"neutral\"" : picked == 2 ? "\"theme\"" : toml_quote(presets[static_cast<size_t>(picked - 3)].id));
             }
         }
         {
@@ -1137,7 +1142,7 @@ namespace july {
             static constexpr std::array<SettingChange, 17> defaults{{
                 {"theme", "dark_scheme", "\"obsidian\""},
                 {"theme", "light_scheme", "\"paper\""},
-                {"theme", "accent", "\"auto\""},
+                {"theme", "accent", "\"theme\""},
                 {"theme", "font_size", "14"},
                 {"theme", "radius", "10"},
                 {"theme", "motion", "1.0"},
@@ -1503,6 +1508,7 @@ namespace july {
                     }
                 });
                 if (picked >= 0 && picked != chosen) {
+                    preview.lyric_sung = picked == 0 ? preview.accent : *ui::parse_color(sung_colors[static_cast<size_t>(picked - 1)]);
                     shell_.set_setting("desktop_lyrics", "highlight", picked == 0 ? "\"accent\"" : '"' + std::string(sung_colors[static_cast<size_t>(picked - 1)]) + '"');
                 }
             }
@@ -1517,6 +1523,7 @@ namespace july {
                     p.rect(s, *ui::parse_color(rest_colors[i]), s.w / 2);
                 });
                 if (picked >= 0 && picked != chosen) {
+                    preview.lyric_text = *ui::parse_color(rest_colors[static_cast<size_t>(picked)]);
                     shell_.set_setting("desktop_lyrics", "color", '"' + std::string(rest_colors[static_cast<size_t>(picked)]) + '"');
                 }
             }

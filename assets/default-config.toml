@@ -58,9 +58,9 @@ mode = "dark"
 dark_scheme = "obsidian"
 # Built-in light schemes: paper | ivory (or a custom file in ~/.config/july/themes/*.toml)
 light_scheme = "paper"
-# "auto" follows the album cover, "neutral" keeps monochrome highlights, or use a preset
+# "theme" uses the selected scheme's accent, "auto" follows the album cover, "neutral" keeps monochrome highlights, or use a preset
 # (crimson, coral, amber, emerald, teal, cobalt, indigo, rose) or hex color such as "#c33449".
-accent = "auto"
+accent = "theme"
 # Base text size in logical pixels.
 font_size = 14
 # Corner radius in logical pixels.

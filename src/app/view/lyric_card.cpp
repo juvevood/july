@@ -50,6 +50,9 @@ namespace july {
                 if (wants_romanization(stage.aux_) && !line.romanization.empty()) {
                     append(line.romanization, {.size = 12.5f, .color = white.with_alpha(0.50f), .features = text::lyrics}, 19);
                 }
+                if (wants_translation(stage.aux_) && !line.translation.empty()) {
+                    append(line.translation, {.size = 14.5f, .color = white.with_alpha(0.68f), .features = text::lyrics}, 22);
+                }
                 lyrics_end += 14;
             }
             lyrics_end -= 14;

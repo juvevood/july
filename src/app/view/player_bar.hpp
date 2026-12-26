@@ -30,6 +30,7 @@ namespace july {
 
         // stage: how far the now-playing stage is up; chrome: visibility factor (fades during fullscreen idle).
         void draw(ui::Ui &ui, ui::Rect strip, float stage, float chrome = 1.f);
+        void draw_integrated(ui::Ui &ui, ui::Rect strip, float chrome = 1.f);
 
     private:
         void stage_left(ui::Ui &ui, ui::Rect r, float stage);
@@ -37,7 +38,7 @@ namespace july {
         // The song as a string: played up to where it stands, plucked where it is let go. above: where the note about
         // the time under the pointer may stand, clear of the console.
         void string(ui::Ui &ui, ui::Rect r, float above, float stage);
-        void tools(ui::Ui &ui, ui::Rect r, float stage);
+        void tools(ui::Ui &ui, ui::Rect r, float stage, bool compact_override = false);
         void open_sleep_menu(ui::Ui &ui, ui::Rect anchor);
 
         // Per-digit odometer state for the stage sleep countdown, indexed right-to-left so length shifts stay aligned.

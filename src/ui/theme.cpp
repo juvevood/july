@@ -303,7 +303,7 @@ namespace july::ui {
         if (th.neutral_accent) {
             accent = th.dark ? th.text.mix(th.bg, 0.08f) : th.text.mix(th.surface, 0.10f);
             stage_accent = Color{0.92f, 0.92f, 0.94f, 1.f};
-        } else if (!th.auto_accent) {
+        } else if (!th.auto_accent && t.accent != "theme") {
             if (const auto *preset = find_accent_preset(t.accent)) {
                 accent = preset->for_mode(th.dark);
                 stage_accent = preset->dark;

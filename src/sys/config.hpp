@@ -82,7 +82,7 @@ namespace july {
             ThemeMode mode = ThemeMode::dark;
             std::string dark_scheme = "obsidian";
             std::string light_scheme = "paper";
-            std::string accent = "auto";
+            std::string accent = "theme";
             double font_size = 14;
             double radius = 10;
             double motion = 1.0;

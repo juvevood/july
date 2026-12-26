@@ -1,6 +1,7 @@
 #include "app/view/stage.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <inplace_vector>
@@ -35,18 +36,18 @@ namespace july {
                 Rect body = page.inset(24, 16);
                 return {{body.x, body.y, 72, 72}, {body.x, body.y + 92, body.w, std::max(80.f, body.h - 92)}};
             }
-            Rect body = page.inset(52, 32);
-            const float max_w = std::lerp(1320.f, 1480.f, fs_k);
+            Rect body = page.inset(72, 44);
+            const float max_w = std::lerp(1360.f, 1520.f, fs_k);
             if (body.w > max_w) {
                 body = ui::center(body, max_w, body.h);
             }
-            const Rect left = ui::cut_left(body, std::round(body.w * 0.44f));
+            const Rect left = ui::cut_left(body, std::round(body.w * 0.42f));
             ui::cut_left(body, 48);
-            const float max_side = body.h > 840 ? std::lerp(440.f, 500.f, fs_k) : body.h > 780 ? 440.f : 380.f;
+            const float max_side = body.h > 840 ? std::lerp(340.f, 380.f, fs_k) : body.h > 780 ? 360.f : 340.f;
             const float side = std::floor(std::min({left.w - 24, left.h - 166, max_side}));
             // Keep a quiet right gutter for the seek timestamp on hover so long lyric lines never collide with it.
-            const float lyrics_w = std::min(std::max(body.w - 48, 200.f), std::lerp(620.f, 860.f, fs_k));
-            return {{left.x + (left.w - side) / 2, left.y + (left.h - side - 154) / 2, side, side}, {body.x, body.y, lyrics_w, body.h}};
+            const float lyrics_w = std::min(std::max(body.w - 32, 200.f), std::lerp(660.f, 900.f, fs_k));
+            return {{left.x + (left.w - side) / 2, left.y + (left.h - side - 142) / 2, side, side}, {body.x, body.y + 10, lyrics_w, std::max(80.f, body.h - 10)}};
         }
 
         // Where the title and the artist stand: the title's baseline origin, the two sizes, the artist's baseline below
@@ -63,7 +64,7 @@ namespace july {
 
     Stage::Stage(Shell &shell, const SavedState &saved)
     : Part(shell),
-      aux_(saved.lyrics_aux == LyricAux::romanization ? LyricAux::romanization : LyricAux::none) {}
+      aux_(saved.lyrics_aux) {}
 
     Stage::~Stage() {
         if (backdrop_has_tex_) {
@@ -157,7 +158,17 @@ namespace july {
     }
 
     void Stage::cycle_aux() {
-        set_aux(aux_ == LyricAux::none ? LyricAux::romanization : LyricAux::none);
+        const bool has_t = playback_.has_translation(), has_r = playback_.has_romanization();
+        if (!has_t && !has_r) {
+            set_aux(LyricAux::none);
+        } else if (has_t && has_r) {
+            constexpr std::array cycle{LyricAux::translation, LyricAux::romanization, LyricAux::both, LyricAux::none};
+            set_aux(cycle[(std::to_underlying(aux_) + 1) % cycle.size()]);
+        } else if (has_t) {
+            set_aux(wants_translation(aux_) ? LyricAux::none : LyricAux::translation);
+        } else {
+            set_aux(wants_romanization(aux_) ? LyricAux::none : LyricAux::romanization);
+        }
     }
 
     void Stage::aux_menu(ui::Ui &ui, Rect anchor) {
@@ -170,8 +181,11 @@ namespace july {
                                 },
                             .checked = aux_ == m});
         };
+        const bool has_t = playback_.has_translation(), has_r = playback_.has_romanization();
         add_mode(LyricAux::none, "Off");
-        add_mode(LyricAux::romanization, "Romanization");
+        if (has_t) add_mode(LyricAux::translation, "Translation");
+        if (has_r) add_mode(LyricAux::romanization, "Romanization");
+        if (has_t && has_r) add_mode(LyricAux::both, "Translation & Romanization");
         lyric_actions(ui, menu);
         ui.open_menu(anchor.x, anchor.y - 6, std::move(menu));
     }
@@ -675,9 +689,9 @@ namespace july {
             };
             const float vivid = smooth01(pal.colourful / 0.5f);
             return {
-                .base = neutral.base.mix_oklab(t.dark ? ui::backdrop_tone(to_c(pal.colors[0])) : to_c(pal.colors[0]), t.dark ? 0.32f : 0.11f),
-                .cloud1 = neutral.cloud1.mix_oklab(to_c(pal.colors[1]), 0.32f),
-                .cloud2 = neutral.cloud2.mix_oklab(to_c(pal.colors[2]), 0.26f),
+                .base = neutral.base.mix_oklab(t.dark ? ui::backdrop_tone(to_c(pal.colors[0])) : to_c(pal.colors[0]), t.dark ? 0.5f : 0.24f),
+                .cloud1 = neutral.cloud1.mix_oklab(to_c(pal.colors[1]), 0.46f),
+                .cloud2 = neutral.cloud2.mix_oklab(to_c(pal.colors[2]), 0.38f),
                 .deep = t.bg,
                 .gain = t.dark ? std::clamp(0.32f / std::max(pal.luma, 0.2f), 0.3f, 0.92f) : 1.f,
                 .image = std::lerp(0.09f, t.dark ? 0.28f : 0.15f, vivid),
@@ -812,6 +826,16 @@ namespace july {
         };
         p.image(frame, backdrop_tex_, rad, {1.f, 1.f, 1.f, container_a}, sub_uv, true);
 
+        if (track && wide > 0.5f) {
+            Fade heading(p, smooth01((k - 0.72f) / 0.28f) * chrome_);
+            const TextStyle eyebrow{.size = t.fs(type::micro), .color = t.text_dim, .features = text::medium};
+            const TextStyle title{.size = t.fs(type::label), .color = t.text, .features = text::medium};
+            const float eyebrow_w = p.measure(july::tr("Now playing"), eyebrow);
+            const float title_w = p.measure(track->title, title);
+            p.text(frame.x + (frame.w - eyebrow_w) / 2, frame.y + 25, july::tr("Now playing"), eyebrow);
+            p.text(frame.x + (frame.w - title_w) / 2, frame.y + 45, track->title, title);
+        }
+
         // Quiet icon-only controls at the top-left; hover reveals a soft pill, and fullscreen idle fades them out.
         const bool fs = fullscreen_;
         auto top_btn = [&](ui::Id id, Rect at, std::string_view icon, float icon_sz, std::string_view tip) {
@@ -869,6 +893,17 @@ namespace july {
         ui.pop_clip();
     }
 
+    void Stage::draw_integrated_controls(ui::Ui &ui, Rect page, float wide, float k) {
+        const Track *track = playback_.current();
+        const float integrated_bar = smooth01((wide - 0.72f) / 0.28f) * smooth01((k - 0.72f) / 0.28f);
+        if (!track || integrated_bar <= 0.005f) {
+            return;
+        }
+        const Rect cover = layout(page, true, fs_k_).cover;
+        const Rect control_strip{cover.x, cover.bottom() + 108, cover.w, 142};
+        shell_.bar.draw_integrated(ui, control_strip, integrated_bar * chrome_);
+    }
+
     void Stage::lyrics(ui::Ui &ui, Rect r, float centered, float wrap_w, float stage_k) {
         auto &p = ui.painter();
         const auto &t = ui.theme();
@@ -879,8 +914,8 @@ namespace july {
         const float zoom = std::lerp(fullscreen_ ? lyric_size : fullscreen_lyric_size, base_size, fullscreen_ ? fs_k_ : 1 - fs_k_) / base_size;
         // The secondary tracks keep their proportion to the lines they follow.
         const float grow = base_size / lyric_size;
-        const TextStyle main{.size = t.fs(base_size), .features = text::semibold | text::lyrics}, roma{.size = std::round(t.fs(type::label) * grow), .features = text::lyrics};
-        const float main_lh = std::round(main.size * 1.45f), roma_lh = std::round(roma.size * 1.45f), gap = std::round(20 * grow), soft = main.size * 0.48f;
+        const TextStyle main{.size = t.fs(base_size), .features = text::semibold | text::lyrics}, roma{.size = std::round(t.fs(type::label) * grow), .features = text::lyrics}, trans{.size = std::round(t.fs(type::lead) * grow), .features = text::lyrics};
+        const float main_lh = std::round(main.size * 1.45f), roma_lh = std::round(roma.size * 1.45f), trans_lh = std::round(trans.size * 1.45f), gap = std::round(20 * grow), soft = main.size * 0.48f;
         const uint64_t serial = playback_.lyrics_serial();
         if (layout_serial_ != serial) {
             layout_ = std::vector<Block>{};
@@ -947,8 +982,8 @@ namespace july {
         const double now = playback_.lyric_time();
         const int current = lyric_at(lines, now);
         const int approaching = lyric_at(lines, now + lyric_lead);
-        const float contrast = t.dark ? t.accent.luminance() : 1.f - t.accent.luminance();
-        const auto highlight = t.accent.mix_oklab(t.text, std::clamp(0.56f - 0.55f * contrast, 0.12f, 0.56f));
+        const auto lyric_text = t.lyric_text;
+        const auto lyric_sung = t.lyric_sung.value_or(t.accent);
         bool animating_word = false;
         // A long pause before a line, at the start or after a word-timed line (the others do not say where they end):
         // three dots take the stage and fill up until the line comes.
@@ -970,10 +1005,11 @@ namespace july {
         const int dots_idx = (focus + 1) / 2;
 
         const float roma_k = std::clamp(ui.spring(ui.id("stage-lyric-roma"), wants_romanization(aux_) ? 1.f : 0.f, 360.f), 0.f, 1.f);
+        const float trans_k = std::clamp(ui.spring(ui.id("stage-lyric-trans"), wants_translation(aux_) ? 1.f : 0.f, 360.f), 0.f, 1.f);
         const float text_w = selecting_ && centered >= 0.5f ? std::max(120.f, wrap_w - 32.f) : wrap_w;
         const bool new_lines = layout_.size() != lines.size();
         const bool rewrap = new_lines || layout_dirty_ || layout_w_ != text_w || layout_size_ != main.size;
-        const bool reflow = rewrap || layout_roma_k_ != roma_k;
+        const bool reflow = rewrap || layout_roma_k_ != roma_k || layout_trans_k_ != trans_k;
         const bool relayout = !new_lines && reflow;
         const bool was_manual = (selecting_ && !need_scroll_freeze_) || ui.now < manual_until_;
         const bool was_settled = new_lines || settled_.has_value();
@@ -1036,6 +1072,10 @@ namespace july {
                 if (!l.romanization.empty()) {
                     p.wrap_into(wrapped_, l.romanization, roma.size, text_w, roma.features, true);
                 }
+                block.roma_end = static_cast<uint32_t>(wrapped_.size());
+                if (!l.translation.empty()) {
+                    p.wrap_into(wrapped_, l.translation, trans.size, text_w, trans.features, true);
+                }
                 block.end = static_cast<uint32_t>(wrapped_.size());
             }
             layout_w_ = text_w, layout_size_ = main.size, layout_dirty_ = false;
@@ -1045,11 +1085,11 @@ namespace july {
             size_t start = 0;
             for (auto &block : layout_) {
                 block.y = y;
-                block.h = static_cast<float>(block.main_end - start) * main_lh + static_cast<float>(block.end - block.main_end) * roma_lh * roma_k;
+                block.h = static_cast<float>(block.main_end - start) * main_lh + static_cast<float>(block.roma_end - block.main_end) * roma_lh * roma_k + static_cast<float>(block.end - block.roma_end) * trans_lh * trans_k;
                 y += block.h + gap;
                 start = block.end;
             }
-            layout_roma_k_ = roma_k;
+            layout_roma_k_ = roma_k, layout_trans_k_ = trans_k;
         }
         const auto &blocks = layout_;
         const float total = blocks.back().y + blocks.back().h;
@@ -1175,7 +1215,7 @@ namespace july {
             }
         }
 
-        const bool has_r = playback_.has_romanization();
+        const bool has_t = playback_.has_translation(), has_r = playback_.has_romanization();
         const float time_gutter = centered < 0.5f ? 52.f : 0.f;
         const bool idle_hidden = fullscreen_ && chrome_ <= 0.01f;
 
@@ -1276,7 +1316,7 @@ namespace july {
                 }
                 animating_word = lyric_moving(l, now);
             }
-            const LyricInk ink{t.text.with_alpha(0.38f * in), highlight.with_alpha(in), t.text.mix(t.accent, 0.12f).with_alpha(0.84f * in), estimate};
+            const LyricInk ink{lyric_text.with_alpha(0.38f * in), lyric_sung.with_alpha(in), lyric_sung.with_alpha(0.84f * in), estimate};
             if (sel_mode > 0.01f) {
                 if (const float fill_k = std::max(picked_k * (1.35f + 0.35f * hot), hot); fill_k > 0.01f) {
                     // Join contiguous selected lyric lines seamlessly without pinched inner corners or seam hairlines.
@@ -1344,7 +1384,7 @@ namespace july {
                         p.push_clip({r.x - 12, cy0, r.w + 24 + time_gutter, std::max(0.f, cy1 - cy0)});
                     }
                     const float dy = -(1.f - fade) * 5.f;
-                    const ui::Color color = t.text.with_alpha(alpha * weight * fade);
+                    const ui::Color color = lyric_text.with_alpha(alpha * weight * fade);
                     for (size_t k_i = from; k_i < to; ++k_i) {
                         const float part = progress * static_cast<float>(to - from) - static_cast<float>(k_i - from);
                         row(wrapped_[k_i], style, lh, color, dy, std::clamp(part, 0.f, 1.f));
@@ -1357,9 +1397,10 @@ namespace july {
             };
             const size_t start = i ? blocks[i - 1].end : 0;
             for (size_t j = start; j < block.main_end; ++j) {
-                row(wrapped_[j], main, main_lh, t.text.with_alpha(alpha));
+                row(wrapped_[j], main, main_lh, lyric_text.with_alpha(alpha));
             }
-            aux_rows(block.main_end, block.end, roma, roma_lh, std::lerp(0.58f, 0.68f, on), roma_k, gap - 4.f);
+            aux_rows(block.main_end, block.roma_end, roma, roma_lh, std::lerp(0.58f, 0.68f, on), roma_k, gap - 4.f);
+            aux_rows(block.roma_end, block.end, trans, trans_lh, std::lerp(0.72f, 0.84f, on), trans_k, gap - 4.f);
             p.set_zoom(1);
             if (it.clicked && !cancel_sel) {
                 if (selecting_) {
@@ -1390,6 +1431,12 @@ namespace july {
                     ui.copy = text;
                     ui.toast(std::string(july::tr("Copied to clipboard")), "copy");
                 });
+                if (!l.translation.empty()) {
+                    add("languages", "Copy line with translation", [&ui, both = text + "\n" + l.translation] {
+                        ui.copy = both;
+                        ui.toast(std::string(july::tr("Copied to clipboard")), "copy");
+                    });
+                }
                 items.push_back({});
                 add("file-text", "Copy all lyrics", [this, &ui] {
                     ui.copy = format_lyrics_text(playback_.lyrics(), aux_);
@@ -1438,14 +1485,16 @@ namespace july {
                         });
                     }
                 }
-                if (has_r) {
+                if (has_r || has_t) {
                     items.push_back({});
-                    items.push_back({.label = std::string(july::tr("Romanization")),
-                                     .action =
-                                         [this] {
-                                             cycle_aux();
-                                         },
-                                     .checked = wants_romanization(aux_)});
+                    if (has_t) items.push_back({.label = std::string(july::tr("Translation")), .action = [this] {
+                        const bool on = wants_translation(aux_), r_on = wants_romanization(aux_);
+                        set_aux(!on && r_on ? LyricAux::both : !on ? LyricAux::translation : r_on ? LyricAux::romanization : LyricAux::none);
+                    }, .checked = wants_translation(aux_)});
+                    if (has_r) items.push_back({.label = std::string(july::tr("Romanization")), .action = [this] {
+                        const bool on = wants_romanization(aux_), t_on = wants_translation(aux_);
+                        set_aux(t_on && !on ? LyricAux::both : !on ? LyricAux::romanization : t_on ? LyricAux::translation : LyricAux::none);
+                    }, .checked = wants_romanization(aux_)});
                 }
                 lyric_actions(ui, items);
                 ui.open_menu(it.px, it.py, std::move(items));
