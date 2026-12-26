@@ -132,6 +132,33 @@ namespace july::paths {
         static CachedXdg slot;
         return cached_xdg(slot, SD_PATH_USER_STATE_CACHE, "XDG_CACHE_HOME");
     }
+    UserDataDirs user_data_dirs() {
+        return {
+            .config = system_path(SD_PATH_USER_CONFIGURATION, "july"),
+            .state = system_path(SD_PATH_USER_STATE_PRIVATE, "july"),
+            .cache = system_path(SD_PATH_USER_STATE_CACHE, "july"),
+        };
+    }
+    bool remove_user_data_dirs(const UserDataDirs &dirs) {
+        bool ok = true;
+        for (const auto &path : {dirs.cache, dirs.state, dirs.config}) {
+            if (path.empty()) {
+                continue;
+            }
+            std::error_code ec;
+            const auto status = std::filesystem::symlink_status(path, ec);
+            if (ec || status.type() == std::filesystem::file_type::not_found) {
+                continue;
+            }
+            if (std::filesystem::is_symlink(status)) {
+                std::filesystem::remove(path, ec);
+            } else {
+                std::filesystem::remove_all(path, ec);
+            }
+            ok = ok && !ec;
+        }
+        return ok;
+    }
     std::filesystem::path pictures_dir() {
         auto dir = xdg_user_dir("XDG_PICTURES_DIR", "Pictures");
         return dir.empty() ? cache_dir() / "pictures" : dir;

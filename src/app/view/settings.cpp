@@ -1845,6 +1845,14 @@ namespace july {
         if (rows.button("config-file", july::tr("Config file"), july::tr("Corner radius and custom color overrides live here"), july::tr("Open"), "file-cog", false, true)) {
             shell_.open_config();
         }
+        if (rows.button("purge-data", july::tr("User data"), july::tr("Delete config, accounts, local playlists, and cache, then quit"), july::tr("Delete all"),
+                        "trash", false, true)) {
+            ui.confirm(std::string(july::tr("Delete all user data")),
+                       std::string(july::tr("This permanently removes July's config, saved accounts, local playlists, listening history, and cache, then quits July.")),
+                       std::string(july::tr("Delete and quit")), "trash", [this] {
+                           shell_.purge_data();
+                       });
+        }
 
         // About & version status card.
         {

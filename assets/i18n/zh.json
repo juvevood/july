@@ -953,5 +953,11 @@
   "Classics": "经典",
   "Quiet": "安静",
   "Pause": "暂停",
-  "{} songs, updated daily": "{} 首, 每日更新"
+  "{} songs, updated daily": "{} 首, 每日更新",
+  "User data": "用户数据",
+  "Delete config, accounts, local playlists, and cache, then quit": "删除配置, 账号, 本地歌单和缓存, 然后退出",
+  "Delete all": "全部删除",
+  "Delete all user data": "删除所有用户数据",
+  "This permanently removes July's config, saved accounts, local playlists, listening history, and cache, then quits July.": "这将永久删除 July 的配置, 登录凭据, 本地歌单, 听歌记录和缓存, 然后退出 July",
+  "Delete and quit": "删除并退出"
 }
