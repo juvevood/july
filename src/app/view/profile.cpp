@@ -1013,8 +1013,8 @@ namespace july {
 
         // 5. Collection previews: saved albums and followed artists, each a single tidy row when present.
         if (caps.collect_albums && !lib.collection[0].cards.empty()) {
-            shelf_row("overview-albums", july::tr("Albums"), lib.collection[0].cards, lib.collection[0].cards.size(), false,
-                      std::max(page->section_since, lib.collection[0].since), [&] {
+            shelf_row("overview-albums", july::tr("Albums"), lib.collection[0].cards, lib.collection[0].cards.size(), false, std::max(page->section_since, lib.collection[0].since),
+                      [&] {
                           page->collection_tab = 0;
                           show(ui, page, Section::collection);
                       });
@@ -1147,8 +1147,8 @@ namespace july {
             p.icon(hidden ? "lock" : "headphones", {box.x + 16, ry + 11, 14, 14}, t.faint());
             ui.label({box.x + 38, ry + 8, box.w - 54, 20},
                      july::tr(hidden                ? "Their ranking is private"
-                               : chart.error.empty() ? "Nothing played yet"
-                                                     : chart.error),
+                              : chart.error.empty() ? "Nothing played yet"
+                                                    : chart.error),
                      t.style(type::caption, t.text_dim));
         } else {
             ui.push_id(ui.id("rail-songs"));

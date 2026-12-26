@@ -70,6 +70,7 @@ namespace july {
         std::move_only_function<void(std::optional<text::FontSpec>)> preview_fonts;
         std::move_only_function<void()> desktop_changed;
         std::move_only_function<void()> open_config;                  // in the user's editor
+        std::move_only_function<void()> purge_data;                   // delete all July data/config and quit
         std::move_only_function<void(std::string_view url)> open_url; // in the user's browser
         std::move_only_function<void()> redraw;                       // async results arrived
         std::move_only_function<double()> now;                        // the UI clock
@@ -135,6 +136,11 @@ namespace july {
         }
         void open_config() {
             open_config_();
+        }
+        void purge_data() {
+            if (purge_data_) {
+                purge_data_();
+            }
         }
         void open_url(std::string_view url) {
             if (open_url_) {
@@ -205,7 +211,7 @@ namespace july {
         uint64_t uri_gen_ = 0;
         std::move_only_function<void(std::span<const SettingChange>)> set_settings_;
         std::move_only_function<void(std::optional<text::FontSpec>)> preview_fonts_;
-        std::move_only_function<void()> open_config_, desktop_changed_;
+        std::move_only_function<void()> open_config_, desktop_changed_, purge_data_;
         std::move_only_function<void(std::string_view)> open_url_;
         std::move_only_function<std::vector<std::pair<std::string, std::string>>()> list_outputs_;
         std::optional<PendingImport> pending_import_;

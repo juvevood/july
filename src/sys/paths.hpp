@@ -14,6 +14,13 @@ namespace july::paths {
     std::filesystem::path config_dir();
     std::filesystem::path state_dir();
     std::filesystem::path cache_dir();
+    struct UserDataDirs {
+        std::filesystem::path config;
+        std::filesystem::path state;
+        std::filesystem::path cache;
+    };
+    UserDataDirs user_data_dirs();
+    bool remove_user_data_dirs(const UserDataDirs &dirs);
     // XDG user export directories with a "July" subdirectory (not created until written to).
     std::filesystem::path pictures_dir();
     std::filesystem::path music_dir();

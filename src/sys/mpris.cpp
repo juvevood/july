@@ -436,4 +436,17 @@ namespace july {
         return true;
     }
 
+    bool instance_running(Bus &bus) {
+        if (!bus.get()) {
+            return false;
+        }
+        sd_bus_message *reply = nullptr;
+        int has_owner = 0;
+        if (sd_bus_call_method(bus.get(), "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", nullptr, &reply, "s", name) >= 0 && reply) {
+            sd_bus_message_read(reply, "b", &has_owner);
+            sd_bus_message_unref(reply);
+        }
+        return has_owner != 0;
+    }
+
 } // namespace july

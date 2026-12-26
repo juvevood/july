@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/ci/Dockerfile
+      - .github/ci/linux-deps.sh
       - .github/workflows/ci-image.yml
   schedule:
     - cron: "0 2 * * 0"

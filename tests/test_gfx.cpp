@@ -1208,6 +1208,10 @@ TEST_CASE("wayland window toggles xdg_toplevel fullscreen state and drops CSD sh
                            [&](std::optional<bool>) {
                                g.loop.quit();
                            },
+                       .frame =
+                           [&] {
+                               g.loop.quit();
+                           },
                        .pointer = [](const wl::PointerEvent &) {},
                        .key = [](const wl::KeyEvent &) {},
                        .focus = [](bool) {},
@@ -1235,26 +1239,33 @@ TEST_CASE("wayland window toggles xdg_toplevel fullscreen state and drops CSD sh
         g.loop.cancel(timeout);
     };
 
-    const int before_w = window.width(), before_h = window.height();
+    // Mapping lets a tiling compositor choose the window geometry before fullscreen begins.
     present_once();
-    CHECK_FALSE(window.fullscreen());
-    CHECK(window.normal_size() == std::pair{before_w, before_h});
-    if (window.client_side()) {
-        CHECK(window.margin() == 28);
+    bool expired = false;
+    const auto timeout = g.loop.after(2s, [&] {
+        expired = true;
+        g.loop.quit();
+    });
+    while (!expired && window.frame_pending()) {
+        g.loop.run();
     }
+    g.loop.cancel(timeout);
+    REQUIRE_FALSE(window.frame_pending());
+    present_once();
+    const int before_w = window.width(), before_h = window.height(), before_margin = window.margin();
+    const auto before_normal = window.normal_size();
+    CHECK_FALSE(window.fullscreen());
 
     toggle(true);
     CHECK(window.fullscreen());
     CHECK(window.margin() == 0);
-    CHECK(window.normal_size() == std::pair{before_w, before_h});
+    CHECK(window.normal_size() == before_normal);
 
     toggle(false);
     CHECK_FALSE(window.fullscreen());
     CHECK(window.width() == before_w);
     CHECK(window.height() == before_h);
-    if (window.client_side()) {
-        CHECK(window.margin() == 28);
-    }
+    CHECK(window.margin() == before_margin);
     g.renderer.destroy_target(target);
 }
 
@@ -1652,4 +1663,21 @@ TEST_CASE("skeleton shimmer sweeps one shared light band across separate rects i
     // Nested clip inside the feather bands matches the un-nested outer ramp at identical y coordinates.
     CHECK(std::abs(int(px_rgba(feath, 135, 36)[3]) - int(px_rgba(feath, 55, 36)[3])) <= 2);
     CHECK(std::abs(int(px_rgba(feath, 135, 164)[3]) - int(px_rgba(feath, 55, 164)[3])) <= 2);
+
+    // High-scale feather bands wider than 255 buffer pixels must not clamp at 255, and nested clips must keep matching.
+    painter.begin(4.f, 0.f, 0.f);
+    painter.push_clip({0.f, 0.f, 100.f, 200.f}, 76.f, 76.f); // 304 buffer px feather bands on an 800 px tall clip
+    painter.rect({0.f, 0.f, 50.f, 200.f}, {1.f, 1.f, 1.f, 1.f});
+    painter.push_clip({50.f, 35.f, 50.f, 130.f}); // nested 140 px inside top/bottom 304 px bands
+    painter.rect({50.f, 35.f, 50.f, 130.f}, {1.f, 1.f, 1.f, 1.f});
+    painter.pop_clip();
+    painter.pop_clip();
+    const auto hi_feath = g.renderer.render_offscreen(400, 800, painter.prims(), {0.f, 0.f, 0.f, 0.f});
+    REQUIRE(hi_feath.data);
+    // At y = 270 (> 255 px, < 304 px), alpha must still be below full opacity (not clamped at 255 px).
+    CHECK(px_rgba(hi_feath, 100, 270)[3] < 252);
+    CHECK(px_rgba(hi_feath, 100, 270)[3] > px_rgba(hi_feath, 100, 180)[3]);
+    CHECK(px_rgba(hi_feath, 100, 400)[3] >= 253);
+    CHECK(std::abs(int(px_rgba(hi_feath, 300, 180)[3]) - int(px_rgba(hi_feath, 100, 180)[3])) <= 2);
+    CHECK(std::abs(int(px_rgba(hi_feath, 300, 620)[3]) - int(px_rgba(hi_feath, 100, 620)[3])) <= 2);
 }

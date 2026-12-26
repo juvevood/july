@@ -8,17 +8,8 @@
 
 | 分类 | 依赖项 |
 |---|---|
-| **构建工具与协议 / 头文件** | 支持 C++26 的 GCC 16、CMake 4.0+、Ninja、GNU Make、`shaderc` (`glslc`)、`vulkan-headers`、`wayland-protocols`、`doctest` (测试用) |
-| **系统运行时库** | `curl`、`expat`、`flac`、`fontconfig`、`freetype2`、`giflib`、`harfbuzz`、`libjpeg-turbo`、`libogg`、`libpipewire`、`libpng`、`libvorbis`、`libwebp`、`libxkbcommon`、`mpg123`、`openssl`、`opus`、`qrencode`、`sqlite`、`systemd-libs`、`taglib`、`vulkan-icd-loader`、`wayland`、`zlib` |
-
-在 Arch Linux 上可一次性安装所需构建与运行时依赖:
-
-```sh
-sudo pacman -S --needed base-devel cmake ninja shaderc vulkan-headers wayland-protocols doctest \
-  curl expat flac fontconfig freetype2 giflib harfbuzz libjpeg-turbo libogg libpipewire \
-  libpng libvorbis libwebp libxkbcommon mpg123 openssl opus qrencode sqlite systemd-libs \
-  taglib vulkan-icd-loader wayland zlib
-```
+| **构建工具与协议 / 头文件** | 支持 C++26 的 GCC 16、CMake 4.0+、Ninja、GNU Make、`shaderc` (`glslc`)、`vulkan-headers`、`wayland-protocols`、`doctest` 和 `clang-format` (测试用) |
+| **系统运行时库** | `libcurl`、`Expat`、`FLAC`、`Fontconfig`、`FreeType`、`giflib`、`HarfBuzz`、`libjpeg-turbo`、`libogg`、`PipeWire`、`libpng`、`libvorbis`、`libwebp`、`libxkbcommon`、`mpg123`、`OpenSSL`、`Opus`、`libqrencode`、`SQLite`、`libsystemd`、`TagLib`、`Vulkan Loader`、`Wayland`、`zlib` |
 
 ## Linux 发布包
 
@@ -48,6 +39,8 @@ cmake --build --preset default
 ```sh
 ctest --preset default
 ```
+
+测试包含 `clang_format`, 按 `.clang-format` 检查 `src/`、`tests/` 和 `tools/` 下的全部 C++ 源文件与头文件, 不会修改文件。可用 `ctest --test-dir build -R '^clang_format$' --output-on-failure` 单独运行。
 
 [CMakePresets.json](../CMakePresets.json) 内置了 `default` (`RelWithDebInfo`)、`release`、`asan` (AddressSanitizer / UBSan) 与 `tsan` (ThreadSanitizer) 预设，全部共享 `.cache/deps`:
 
@@ -84,7 +77,7 @@ July 遵循 XDG Base Directory 规范，首次启动自动生成默认配置文�
 单实例运行模式下，重复启动会唤起已有窗口；也可通过命令行控制运行中实例或打开链接与本地文件:
 
 ```sh
-july [--toggle | --next | --prev | --lyrics | --open URL|PATH] [--debug] [--script FILE] [URL|PATH...]
+july [--toggle | --next | --prev | --lyrics | --open URL|PATH | --purge] [--debug] [--script FILE] [URL|PATH...]
 ```
 
 ### 默认快捷键

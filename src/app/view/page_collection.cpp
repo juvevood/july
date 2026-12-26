@@ -352,7 +352,7 @@ namespace july {
         }
 
         // Tab content slides toward the tab or platform that was picked.
-        Rect content{body.x - 12, tab_bar.bottom() + 10, body.w + 24, r.bottom() - tab_bar.bottom() - 18};
+        Rect content{body.x - 12, tab_bar.bottom() + 10, body.w + 24, r.bottom() - tab_bar.bottom() - 10};
         Fade fade(p, tab_enter(ui, content));
         const double since = std::max({browser_.entered, browser_.tab_since, shown.since});
         const bool is_empty = shown.size() == 0;
@@ -491,8 +491,8 @@ namespace july {
                                        const auto &liked = shelf().liked;
                                        const auto &list = browser_.route().list;
                                        const auto *info = list ? list->playlist.get() : nullptr;
-                                       shell_.toggle_comments(liked.source, Subject::playlist, liked.thread.empty() ? liked.id : liked.thread,
-                                                              std::string(july::tr("Liked songs")), info && !info->cover.empty() ? info->cover : liked.cover);
+                                       shell_.toggle_comments(liked.source, Subject::playlist, liked.thread.empty() ? liked.id : liked.thread, std::string(july::tr("Liked songs")),
+                                                              info && !info->cover.empty() ? info->cover : liked.cover);
                                    },
                                    active ? ui::ButtonKind::tonal : ui::ButtonKind::secondary});
             }
@@ -700,8 +700,7 @@ namespace july {
                 case Page::daily: {
                     built_in_art(p, t, cov, 0.98f, t.radius_l(), "");
                     const float day_fs = std::round(std::lerp(std::lerp(type::numeral + 8, 42.f, lay.ck), 32.f, lay.sk));
-                    ui.label(cov, small_format<8>("{:02}", static_cast<unsigned>(browser_.today().day())), t.style(day_fs, white, text::semibold | text::tabular_nums),
-                             Align::center);
+                    ui.label(cov, int_text(static_cast<unsigned>(browser_.today().day())), t.style(day_fs, white, text::semibold), Align::center);
                     break;
                 }
                 default: {
@@ -1134,7 +1133,7 @@ namespace july {
             ui.push_clip({scroll_clip.x, cut_y, scroll_clip.w, std::max(0.f, scroll_clip.bottom() - cut_y)});
         }
 
-        Rect body{head.x - 12, r.y + body_top_rel - off, head.w + 24, r.bottom() - (r.y + body_top_rel) - 8};
+        Rect body{head.x - 12, r.y + body_top_rel - off, head.w + 24, r.bottom() - (r.y + body_top_rel)};
         {
             Fade tab_fade(p, page == Page::recent ? tab_enter(ui, body) : 1.f);
             const bool login = Browser::needs_login(page) && !signed_in();

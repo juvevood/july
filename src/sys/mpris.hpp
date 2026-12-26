@@ -81,5 +81,6 @@ namespace july {
     // A second launch hands the launcher's activation token (and optional URIs) to the running july. True when one
     // answered.
     bool hand_over_to_running(Bus &bus, std::span<const std::string> uris = {});
+    bool instance_running(Bus &bus);
 
 } // namespace july

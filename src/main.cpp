@@ -15,6 +15,7 @@
 
 #include "app/app.hpp"
 #include "app/model/updates.hpp"
+#include "app/state.hpp"
 #include "core/log.hpp"
 #include "gfx/context.hpp"
 #include "media/types.hpp"
@@ -46,17 +47,20 @@ int main(int argc, char **argv) {
     std::vector<std::string> initial_uris;
     std::optional<july::RemoteCommand> remote_cmd;
     bool scripted = false;
+    bool purge_cli = false;
     for (int i = 1; i < argc; ++i) {
         std::string_view a = argv[i];
         if (a == "--help" || a == "-h") {
-            std::println("Usage: july [--version] [--toggle | --next | --prev | --lyrics | --open URL|PATH] [--debug] [--script FILE] [URL|PATH...]");
+            std::println("Usage: july [--version] [--toggle | --next | --prev | --lyrics | --open URL|PATH | --purge] [--debug] [--script FILE] [URL|PATH...]");
             return 0;
         }
         if (a == "--version" || a == "-v") {
             std::println("july {}", july::app_version());
             return 0;
         }
-        if (a == "--debug") {
+        if (a == "--purge") {
+            purge_cli = true;
+        } else if (a == "--debug") {
             july::log::min_level = july::log::Level::debug;
         } else if (a == "--toggle") {
             remote_cmd = july::RemoteCommand::toggle;
@@ -125,6 +129,18 @@ int main(int argc, char **argv) {
 
     july::Loop loop;
     july::Bus bus(loop);
+    if (purge_cli) {
+        if (july::instance_running(bus)) {
+            std::println(stderr, "july: another instance is running; quit it first or use Settings -> General -> User data");
+            return 1;
+        }
+        if (!july::paths::remove_user_data_dirs(july::paths::user_data_dirs())) {
+            std::println(stderr, "july: some user data directories could not be removed");
+            return 1;
+        }
+        std::println("july: all user data and configuration removed");
+        return 0;
+    }
     if (remote_cmd) {
         if (!bus.get() || !july::send_remote_command(bus, *remote_cmd)) {
             std::println(stderr, "july: no running instance responded");
@@ -145,7 +161,15 @@ int main(int argc, char **argv) {
         read(sfd, &info, sizeof info);
         loop.quit();
     });
-    july::App app(loop, bus, std::move(config), std::move(script), std::move(initial_uris));
-    loop.run();
+    bool purge = false;
+    {
+        july::App app(loop, bus, std::move(config), std::move(script), std::move(initial_uris));
+        loop.run();
+        purge = app.purge_requested();
+    }
+    if (purge) {
+        july::cancel_state_writes();
+        july::paths::remove_user_data_dirs(july::paths::user_data_dirs());
+    }
     return 0;
 }
