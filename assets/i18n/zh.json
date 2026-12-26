@@ -949,9 +949,10 @@
   "Pause": "暂停",
   "{} songs, updated daily": "{} 首, 每日更新",
   "User data": "用户数据",
-  "Delete config, accounts, local playlists, and cache, then quit": "删除配置, 账号, 本地歌单和缓存, 然后退出",
-  "Delete all": "全部删除",
-  "Delete all user data": "删除所有用户数据",
-  "This permanently removes July's config, saved accounts, local playlists, listening history, and cache, then quits July.": "这将永久删除 July 的配置, 登录凭据, 本地歌单, 听歌记录和缓存, 然后退出 July",
-  "Delete and quit": "删除并退出"
+  "Delete config, accounts, local playlists, cache, and GNOME extension, then quit": "删除配置, 账号, 本地歌单, 缓存与 GNOME 扩展并退出",
+  "Delete all": "清除全部",
+  "Delete all user data": "清除所有用户数据",
+  "This permanently removes July's config, saved accounts, local playlists, listening history, cache, and GNOME Shell extension, then quits July. Exported files in your Pictures and Music folders are kept.": "将永久删除 July 的配置, 登录凭据, 本地歌单, 听歌记录, 缓存与 GNOME 扩展并立即退出. 导出到图片和音乐目录的文件不会被删除",
+  "Delete and quit": "清除并退出",
+  "Scroll speed": "滚动速度"
 }
