@@ -144,6 +144,10 @@ namespace july {
         // The transport.
         // Playing, or about to: wanted, and fetching, loading or sounding.
         bool playing() const;
+        // True only while audio output is actually advancing (playing and not buffering).
+        bool advancing() const {
+            return !fetching_ && player_.state() == State::playing && !player_.buffering();
+        }
         // Wanted but not heard yet: the stream is being fetched, opened or buffered.
         bool waiting() const;
         void toggle();
@@ -193,7 +197,7 @@ namespace july {
 
         // Where the song stands. A preview is a part of its song: positions are in the file, times in the song.
         Timeline timeline() const {
-            return {current() ? static_cast<double>(current()->duration) : 0, player_.duration(), clip_start_};
+            return {current() ? static_cast<double>(current()->duration) : 0, fetching_ ? 0.0 : player_.duration(), clip_start_};
         }
         double position();
         double song_time() {
@@ -321,7 +325,7 @@ namespace july {
         void start(double at = 0, bool play = true, int direction = 1);
         void step(int delta, bool automatic);
         // Stops the output and forgets the stream; the song stays current.
-        void halt();
+        void halt(double resume_at = 0);
         void stop_player(); // stops output and reports the actual listening time
         void report_listen(bool ended);
         Task<void> report_start(Track track);
