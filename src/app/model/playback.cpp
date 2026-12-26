@@ -1649,7 +1649,8 @@ namespace july {
     void Playback::on_player() {
         const auto s = player_.state();
         const uint64_t event_id = ++player_event_;
-        if (s != std::exchange(last_state_, s)) {
+        const auto prev_state = std::exchange(last_state_, s);
+        if (s != prev_state) {
             if (s == State::playing && !counted_ && current()) {
                 counted_ = true;
                 if (failures_ > 1) {
@@ -1698,11 +1699,17 @@ namespace july {
                 }
             }
             if (s == State::failed) {
+                if (prev_state == State::playing || prev_state == State::paused) {
+                    last_pos_ = player_.position();
+                }
                 const audio::Spool *spool = player_.spool();
                 // Stream URLs expire; fetch a new one and carry on from here.
                 if (spool && spool->status() == 403 && !retried_) {
+                    const uint64_t retry_gen = play_gen_ + 1;
                     start(last_pos_, want_play_, skip_direction_);
-                    retried_ = true;
+                    if (play_gen_ == retry_gen) {
+                        retried_ = true;
+                    }
                 } else {
                     env_.notify(july::trf("Playback failed: {}", july::tr(player_.error())), "circle-alert", true);
                     want_play_ = false;
