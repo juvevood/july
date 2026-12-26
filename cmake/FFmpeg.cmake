@@ -2,7 +2,7 @@ include(ExternalProject)
 include(GNUInstallDirs)
 find_program(GNU_MAKE NAMES gmake make REQUIRED)
 
-set(JULY_FFMPEG_ARCHIVE "https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz" CACHE STRING "FFmpeg source archive or local path")
+set(JULY_FFMPEG_ARCHIVE "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz" CACHE STRING "FFmpeg source archive or local path")
 set(ffroot "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg")
 set(fflibs)
 foreach(lib avformat avcodec swresample avutil)
@@ -11,7 +11,7 @@ endforeach()
 ExternalProject_Add(
     july_ffmpeg
     URL "${JULY_FFMPEG_ARCHIVE}"
-    URL_HASH SHA256=7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3
+    URL_HASH SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
     PREFIX "${ffroot}"
     CONFIGURE_COMMAND
         sh <SOURCE_DIR>/configure --prefix=<INSTALL_DIR> --cc=${CMAKE_C_COMPILER}

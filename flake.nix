@@ -25,8 +25,8 @@
         let
           pkgs = import nixpkgs { inherit system; };
           ffmpegSource = pkgs.fetchurl {
-            url = "https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz";
-            sha256 = "7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3";
+            url = "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz";
+            sha256 = "sha256-Gk05SuY9GQpSbNBS60QVwVa1xeLfN++rQafeC4/eJDM=";
           };
           glaze = pkgs.fetchFromGitHub {
             owner = "stephenberry";

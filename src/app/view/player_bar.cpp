@@ -49,7 +49,23 @@ namespace july {
         const Rect centre = ui::center(l.centre, std::min(std::max(120.f, l.centre.w - 16.f), 600.f), l.centre.h);
         transport(ui, shell_.stage.transport_rect({centre.x, l.card.y + 8, centre.w, 36}, stage));
         string(ui, {centre.x, l.card.y + 46, centre.w, 20}, l.card.y - 6, stage);
-        tools(ui, l.tools, stage);
+        if (!shell_.compact() && l.card.w >= 1200.f) {
+            tools(ui, l.tools, stage);
+        }
+    }
+
+    void PlayerBar::draw_integrated(ui::Ui &ui, Rect strip, float chrome) {
+        if (chrome <= 0.005f) {
+            return;
+        }
+        Fade fade(ui.painter(), chrome);
+        ui::Enabled live(ui, chrome >= 0.5f, 1.f);
+        const Rect body = strip.inset(12, 0);
+        constexpr float row = 34.f, gap = 8.f;
+        string(ui, {body.x, body.y, body.w, 22.f}, body.y - 6, 1.f);
+        transport(ui, {body.x, body.y + row, body.w, 36.f});
+        const float tools_w = std::min(body.w, 220.f);
+        tools(ui, {body.x + (body.w - tools_w) * 0.5f - 10.f, body.y + row * 2 + gap, tools_w, 34.f}, 1.f, true);
     }
 
     void PlayerBar::open_sleep_menu(ui::Ui &ui, Rect anchor) {
@@ -533,19 +549,19 @@ namespace july {
         }
     }
 
-    void PlayerBar::tools(ui::Ui &ui, Rect r, float stage) {
+    void PlayerBar::tools(ui::Ui &ui, Rect r, float stage, bool compact_override) {
         auto &p = ui.painter();
         const auto &t = ui.theme();
         const float cy = r.y + r.h / 2;
         const Track *track = playback_.current();
-        const bool compact = shell_.compact();
+        const bool compact = shell_.compact() || compact_override;
 
         // Group 1: Volume (a narrow window keeps only its icon, and the wheel turns it over either).
         const float slider_w = ui.spring(ui.id("volume-w"), compact ? 0.f : 72.f, pace::glide);
         const float vol_k = std::clamp(slider_w / 72.f, 0.f, 1.f);
         const float btn = std::lerp(28.f, 32.f, vol_k);
-        const float step = std::lerp(30.f, 34.f, vol_k);
-        const float group_gap = std::lerp(8.f, 12.f, vol_k);
+        const float step = compact_override ? 40.f : std::lerp(30.f, 34.f, vol_k);
+        const float group_gap = compact_override ? 14.f : std::lerp(8.f, 12.f, vol_k);
         const Rect slider{r.right() - slider_w, cy - 10, slider_w, 20};
         float volume = playback_.volume();
         if (slider_w > 8) {
@@ -568,8 +584,8 @@ namespace july {
 
         const float keep = 1 - shell_.stage.immersive();
         const float stage_shown = smooth01((stage - 0.7f) / 0.3f);
-        const bool has_r = playback_.has_romanization();
-        const float aux_present = ui.spring(ui.id("stage-aux-present"), track && has_r ? stage_shown : 0.f, 220);
+        const bool has_t = playback_.has_translation(), has_r = playback_.has_romanization();
+        const float aux_present = ui.spring(ui.id("stage-aux-present"), track && (has_t || has_r) ? stage_shown : 0.f, 220);
         p.rect({std::round(speaker.x - group_gap * 0.5f), std::round(cy - 7), 1, 14}, t.line(0.75f * std::max(keep, std::clamp(aux_present, 0.f, 1.f))));
         float x = speaker.x - group_gap;
         // A tool that steps aside in immersive fullscreen: it fades out within the first half of the way, so the row
@@ -603,8 +619,8 @@ namespace july {
             Fade appear(p, std::clamp(aux_present, 0.f, 1.f));
             ui::Enabled there(ui, stage_shown >= 0.9f && aux_present >= 0.5f, 1);
             const Rect at{x - btn, cy - btn * 0.5f, btn, btn};
-            const bool on = wants_romanization(shell_.stage.aux());
-            const auto tip = july::tr("Romanization");
+            const bool on = shell_.stage.aux() != LyricAux::none;
+            const auto tip = july::tr("Lyrics language");
             const bool pick = ui.context_click(at);
             if (ui.icon_button(ui.id("romanization"), at, "languages", 16, on, tip)) {
                 shell_.stage.cycle_aux();

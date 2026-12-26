@@ -438,8 +438,12 @@ namespace july {
         if (slot.w > 0) {
             panel.draw(ui, slot, up);
         }
-        bar.draw(ui, strip, up, up > 0 ? stage.chrome() : 1.f);
+        const float integrated_bar = up > 0 ? smooth01((wide - 0.72f) / 0.28f) * smooth01((up - 0.72f) / 0.28f) : 0.f;
+        bar.draw(ui, strip, up, up > 0 ? stage.chrome() * (1.f - integrated_bar) : 1.f);
         stage.art(ui, strip, stage_page, up, wide);
+        if (up > 0) {
+            stage.draw_integrated_controls(ui, stage_page, wide, up);
+        }
         keys(ui);
         images.end_frame();
     }

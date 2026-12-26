@@ -60,6 +60,7 @@ namespace july {
         float fit(ui::Ui &ui, ui::Rect &page);
         // The stage over the window, k of the way up; strip is the player bar's area (container-transform origin).
         void draw(ui::Ui &ui, ui::Rect window, ui::Rect strip, ui::Rect page, float k, float wide);
+        void draw_integrated_controls(ui::Ui &ui, ui::Rect page, float wide, float k);
         // The cover, title, artist and heart of the current song, which move between the player (np 0) and the stage
         // (np 1). strip: the player's.
         void art(ui::Ui &ui, ui::Rect strip, ui::Rect page, float np, float wide);
@@ -74,7 +75,7 @@ namespace july {
 
     private:
         struct Block {
-            uint32_t main_end, end; // successive ends in wrapped_
+            uint32_t main_end, roma_end, end; // successive ends in wrapped_
             float y = 0, h = 0;
         };
         // Adjacent lines share one spring until a ripple or a pause separates them.
@@ -140,7 +141,7 @@ namespace july {
         std::vector<ScrollRun> scrolls_;
         std::vector<std::string_view> wrapped_; // all display lines, borrowing from the current lyrics
         float layout_w_ = 0, layout_size_ = 0;
-        float layout_roma_k_ = -1.f;
+        float layout_roma_k_ = -1.f, layout_trans_k_ = -1.f;
         bool layout_dirty_ = false;
         uint64_t layout_serial_ = 0; // the lyrics the layout was made from
         ScrollTarget last_target_{};
