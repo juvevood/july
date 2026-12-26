@@ -43,7 +43,8 @@ namespace july {
             }
             const Rect left = ui::cut_left(body, std::round(body.w * 0.42f));
             ui::cut_left(body, 48);
-            const float max_side = body.h > 840 ? std::lerp(340.f, 380.f, fs_k) : body.h > 780 ? 360.f : 340.f;
+            const float base = std::lerp(340.f, 380.f, std::clamp((body.h - 700.f) / 160.f, 0.f, 1.f));
+            const float max_side = std::lerp(base, 500.f, fs_k);
             const float side = std::floor(std::min({left.w - 24, left.h - 166, max_side}));
             // Keep a quiet right gutter for the seek timestamp on hover so long lyric lines never collide with it.
             const float lyrics_w = std::min(std::max(body.w - 32, 200.f), std::lerp(660.f, 900.f, fs_k));

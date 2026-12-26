@@ -8,6 +8,7 @@
 #include <format>
 #include <inplace_vector>
 #include <numbers>
+#include <utility>
 
 #include "app/view/draw.hpp"
 #include "app/view/shell.hpp"
@@ -1286,30 +1287,25 @@ namespace july {
         const auto *matched = audio::match_eq_preset(active_eq.bands);
         const std::string_view preset_label = matched ? july::tr(matched->name) : july::tr("Custom");
 
-        {
-            Fade dim(p, body_a);
-            ui::Enabled live(ui, eq_cfg.enabled, 1);
-            if (auto pill = rows.picker("eq-preset", july::tr("Preset"), {}, preset_label, false, false, 180.f)) {
-                std::vector<ui::MenuItem> menu;
-                for (const auto &preset : audio::eq_presets()) {
-                    const bool on = matched && matched->id == preset.id;
-                    menu.push_back({.label = std::string(july::tr(preset.name)),
-                                    .action =
-                                        [this, id = preset.id, bands = preset.bands] {
-                                            eq_draft_.reset();
-                                            eq_drag_band_ = -1;
-                                            eq_reset_band_ = -1;
-                                            const std::string qid = toml_quote(id);
-                                            const std::string arr = std::format("{::.1f}", bands);
-                                            std::inplace_vector<SettingChange, 3> changes{{"playback.eq", "preset", qid}, {"playback.eq", "bands", arr}};
-                                            if (id == "flat") {
-                                                changes.push_back({"playback.eq", "preamp", "0.0"});
-                                            }
-                                            shell_.set_settings(changes);
-                                        },
-                                    .checked = on});
-                }
-                ui.open_menu(pill->x, pill->bottom() + 6, std::move(menu));
+        if (auto pill = rows.picker("eq-preset", july::tr("Preset"), {}, preset_label, false, false, 180.f, text::medium, body_a, eq_cfg.enabled)) {
+            std::vector<ui::MenuItem> menu;
+            for (const auto &preset : audio::eq_presets()) {
+                const bool on = matched && matched->id == preset.id;
+                menu.push_back({.label = std::string(july::tr(preset.name)),
+                                .action =
+                                    [this, id = preset.id, bands = preset.bands] {
+                                        eq_draft_.reset();
+                                        eq_drag_band_ = -1;
+                                        eq_reset_band_ = -1;
+                                        const std::string qid = toml_quote(id);
+                                        const std::string arr = std::format("{::.1f}", bands);
+                                        std::inplace_vector<SettingChange, 3> changes{{"playback.eq", "preset", qid}, {"playback.eq", "bands", arr}};
+                                        if (id == "flat") {
+                                            changes.push_back({"playback.eq", "preamp", "0.0"});
+                                        }
+                                        shell_.set_settings(changes);
+                                    },
+                                .checked = on});
             }
             ui.open_menu(pill->x, pill->bottom() + 6, std::move(menu));
         }
@@ -1435,12 +1431,14 @@ namespace july {
         {
             const std::array styles{july::tr("Floating lyrics"), july::tr("Dynamic Island")};
             int style = desktop.is_island() ? 1 : 0;
-            if (rows.segmented("lyric-style", july::tr("Display style"), {}, styles, style, false, true)) {
+            if (rows.segmented("lyric-style", july::tr("Display style"), {}, styles, style, true, false)) {
                 desktop.set_island(style == 1);
             }
         }
         const bool island = desktop.is_island();
         const float island_k = ui.anim(ui.id("lyric-style-k"), island ? 1.f : 0.f, pace::arrive, ui::ease::emphasized);
+        constexpr float pad = 20, island_h = 274, floating_h = 184;
+        const Rect stage = rows.row(std::round(std::lerp(std::max(floating_h, lyrics_h_ + 2 * pad), island_h, island_k)) + 2 * pad, false, true).inset(pad);
         const float style_in = island ? island_k : 1 - island_k;
         // Sliders preview their value while held and only write the setting on release.
         auto preview = shell_.stage_theme();
@@ -1701,19 +1699,8 @@ namespace july {
 
             const float tx = face.right() + 14, text_w = std::max(0.f, right - tx);
             const auto name_style = t.style(type::body, t.text, text::semibold);
-            const auto name_sv = july::tr(entry.name);
-            const float nw = std::min(std::ceil(p.measure(name_sv, name_style)) + 1, text_w);
-            ui.label({tx, rr.y + 13, nw, 22}, name_sv, name_style);
-            float bx = tx + nw + 8;
-            if (active && bx + 48 < tx + text_w) {
-                const auto badge_sv = july::tr("Active");
-                const auto badge_st = t.style(type::micro, t.accent, text::medium);
-                const float bw = std::ceil(p.measure(badge_sv, badge_st)) + 12;
-                const Rect pill{bx, rr.y + 15, bw, 18};
-                p.rect(pill, t.accent.with_alpha(0.14f), 9);
-                ui.label(pill, badge_sv, badge_st, Align::center);
-                bx += bw + 6;
-            }
+            const auto [b1, b2] = two_line_baselines(p, rr, name_style.size, t.fs(type::caption), 4.f);
+            const float nw = p.text(tx, b1, july::tr(entry.name), name_style, text_w);
             if (account && account->vip) {
                 const auto vip_st = t.style(type::micro, t.accent, text::semibold);
                 if (nw + 8 + p.measure("VIP", vip_st) <= text_w) {
@@ -1739,7 +1726,7 @@ namespace july {
                                             : signer_only         ? july::tr("Signing service connected, not signed in")
                                             : caps.session_import ? july::tr("Not signed in, anonymous playback ready")
                                                                   : july::tr("Not signed in");
-            ui.label({tx, rr.y + 37, text_w, 18}, status, t.style(type::caption, (!has_acct || account || signer_only) ? t.text_dim : t.faint()));
+            p.text(tx, b2, status, t.style(type::caption, (!has_acct || account || signer_only) ? t.text_dim : t.faint()), text_w);
 
             // Clicking the info area switches to that platform.
             if (const auto hit = ui.interact(rid, {rr.x + 12, rr.y + 6, std::max(0.f, right - rr.x - 16), rr.h - 12}); !active) {
@@ -1842,11 +1829,11 @@ namespace july {
                         false)) {
             shell_.show_shortcuts(ui);
         }
-        if (rows.button("config-file", july::tr("Config file"), july::tr("Corner radius and custom color overrides live here"), july::tr("Open"), "file-cog", false, true)) {
+        if (rows.button("config-file", july::tr("Config file"), july::tr("Corner radius and custom color overrides live here"), july::tr("Open"), "file-cog", false, false)) {
             shell_.open_config();
         }
-        if (rows.button("purge-data", july::tr("User data"), july::tr("Delete config, accounts, local playlists, and cache, then quit"), july::tr("Delete all"),
-                        "trash", false, true)) {
+        if (rows.button("purge-data", july::tr("User data"), july::tr("Delete config, accounts, local playlists, and cache, then quit"), july::tr("Delete all"), "trash", false,
+                        true)) {
             ui.confirm(std::string(july::tr("Delete all user data")),
                        std::string(july::tr("This permanently removes July's config, saved accounts, local playlists, listening history, and cache, then quits July.")),
                        std::string(july::tr("Delete and quit")), "trash", [this] {
@@ -1995,17 +1982,12 @@ namespace july {
         const float left_w = std::max(0.f, right - r.x);
         const auto title_st = t.style(type::lead, t.text, text::semibold);
         const auto title_sv = july::tr(spec.name);
-        const float tw = std::min(std::ceil(p.measure(title_sv, title_st)) + 1, left_w);
-        ui.label({r.x, r.y, tw, 22}, title_sv, title_st);
-
-        const auto badge_st = t.style(type::micro, t.accent, text::medium | text::tabular_nums);
-        const float bw = std::ceil(p.measure(spec.badge, badge_st)) + 14;
-        if (tw + 10 + bw <= left_w) {
-            const Rect badge{r.x + tw + 10, r.y + 1, bw, 20};
-            p.rect(badge, t.accent.with_alpha(0.13f), 10);
-            ui.label(badge, spec.badge, badge_st, Align::center);
+        const auto [b1, b2] = two_line_baselines(p, r, title_st.size, t.fs(type::caption), 4.f);
+        const float tw = p.text(r.x, b1, title_sv, title_st, left_w);
+        if (const auto format_st = t.style(type::caption, t.text_dim, text::tabular_nums); tw + 10 + p.measure(spec.format, format_st) <= left_w) {
+            p.text(r.x + tw + 10, b1, spec.format, format_st);
         }
-        ui.label({r.x, r.y + 25, left_w, 18}, july::tr(spec.detail), t.style(type::caption, t.text_dim));
+        p.text(r.x, b2, july::tr(spec.detail), t.style(type::caption, t.text_dim), left_w);
     }
 
     // A window in miniature, in the colours of a theme: sidebar, page with covers, and a player bar.

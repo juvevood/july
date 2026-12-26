@@ -526,40 +526,8 @@ namespace july {
             ui.pop_clip();
         }
 
-        const float pad_x = stacked ? 18.f : 20.f;
-        const float tx = card.x + pad_x;
-        const float tw = std::max(72.f, text_right - tx);
-        const float title_fs = stacked ? type::heading + 1.f : type::title - 1.f;
-        const auto title_st = t.style(title_fs, t.text, text::semibold);
-        const float title_h = std::max(24.f, std::ceil(title_st.size * 1.35f));
-        const float sub_h = std::max(18.f, std::ceil(t.fs(type::caption) * 1.4f));
-        const auto live_st = t.style(type::micro, playing ? t.accent : t.text_dim, text::semibold);
-        const float live_tw = std::ceil(p.measure("LIVE", live_st));
-        const float badge_w = live_tw + 30.f;
-        const float title_w = std::ceil(p.measure(title, title_st));
-        const bool inline_badge = title_w + 10.f + badge_w <= tw;
-
-        const float stack_h = title_h + 4.f + sub_h + (inline_badge ? 0.f : 28.f);
-        const float top_y = std::round(card.y + (card.h - stack_h) * 0.5f);
-        ui.label({tx, top_y, inline_badge ? title_w + 1.f : tw, title_h}, title, title_st);
-        if (on_air && fm_track && !fm_track->title.empty()) {
-            const auto track_line = fm_track->artist.empty() ? small_format<96>("{}", fm_track->title) : small_format<96>("{} · {}", fm_track->title, fm_track->artist);
-            ui.label({tx, top_y + title_h + 4.f, tw, sub_h}, track_line, t.style(type::caption, t.text_dim));
-        } else {
-            ui.label({tx, top_y + title_h + 4.f, tw, sub_h}, july::tr("A station that learns your taste"), t.style(type::caption, t.text_dim));
-        }
-
-        // LIVE pill sits neatly inline beside the title when wide, and tucks beneath the subtitle when narrow.
-        const Rect badge =
-            inline_badge ? Rect{tx + title_w + 10.f, std::round(top_y + (title_h - 20.f) * 0.5f), badge_w, 20.f} : Rect{tx, top_y + title_h + 4.f + sub_h + 8.f, badge_w, 20.f};
-        const ui::Color badge_bg = playing ? t.accent.with_alpha(t.dark ? 0.22f : 0.14f) : t.fill(1.25f);
-        p.rect(badge, badge_bg, 6.f);
-        if (playing) {
-            live_equalizer(ui, ui.id("hero-fm-eq"), {badge.x + 8.f, badge.y + 5.f, 10.f, 10.f}, t.accent);
-        } else {
-            p.icon("radio", {badge.x + 7.f, badge.y + 4.f, 12.f, 12.f}, t.text_dim.mix(t.accent, hot * 0.5f));
-        }
-        ui.label({badge.x + 22.f, badge.y, live_tw + 2.f, badge.h}, "LIVE", live_st);
+        const auto track_line = on_air && fm_track ? small_format<256>("{}{}{}", fm_track->title, fm_track->artist.empty() ? "" : " · ", fm_track->artist) : SmallText<256>{};
+        draw_bento_text(ui, card, title, track_line.len ? std::string_view(track_line) : july::tr("A station that learns your taste"), text_right);
 
         draw_hero_play_button(ui, play_id, btn_r, btn_it, playing, loading, false, 15.f);
 
@@ -609,21 +577,10 @@ namespace july {
             ui.wake(ui.now + 0.033);
         }
 
-        const float pad_x = stacked ? 18.f : 20.f;
-        const float tx = card.x + pad_x;
-        const float title_fs = (!stacked && card.w < 236.f) ? type::heading : type::heading + 1.f;
-        const float title_h = std::max(24.f, std::ceil(t.fs(title_fs) * 1.35f));
-        const float tw = std::max(72.f, art_guard - tx);
-        const auto sub_st = t.style(type::caption, t.text_dim);
-        rec_.hero_wrap.clear();
-        p.wrap_into(rec_.hero_wrap, july::tr("Favorites and new discoveries"), sub_st.size, tw);
-        const float sub_lh = std::max(18.f, std::ceil(sub_st.size * 1.45f));
-        const size_t max_lines = std::min<size_t>(2, rec_.hero_wrap.size());
-        const float stack_h = title_h + 4.f + static_cast<float>(max_lines) * sub_lh;
-        const float top_y = std::round(std::lerp(card.y + 18.f, card.y + (card.h - stack_h) * 0.5f, row_k));
-        ui.label({tx, top_y, std::max(tw, card.w - pad_x * 2.f), title_h}, title, t.style(title_fs, t.text, text::semibold));
-        for (size_t i = 0; i < max_lines; ++i) {
-            ui.label({tx, top_y + title_h + 4.f + static_cast<float>(i) * sub_lh, tw, sub_lh}, rec_.hero_wrap[i], sub_st);
+        const float cx = btn_r.x + btn_d * 0.5f, cy = btn_r.y + btn_d * 0.5f;
+        ui.push_clip(card);
+        for (const auto &[rad, k] : std::array<std::pair<float, float>, 4>{{{29.f, 1.f}, {42.f, 0.75f}, {55.f, 0.52f}, {68.f, 0.32f}}}) {
+            p.rect({cx - rad, cy - rad, rad * 2.f, rad * 2.f}, {}, rad, t.text.with_alpha((t.dark ? 0.15f : 0.17f) * k * (1.f + 0.32f * hot)), 1.f);
         }
         constexpr float sector = 0.78f, sweep_r = 55.f;
         const float gain = 1.35f * (1.f + 0.35f * hot);
@@ -640,7 +597,7 @@ namespace july {
         p.rect({rx - 0.85f, ry - ray_len * 0.5f, 1.7f, ray_len}, t.accent.with_alpha(0.46f * gain), 0.85f, {}, 0, lead_a);
         ui.pop_clip();
 
-        draw_bento_text(ui, card, title, lyren::tr("Favorites and new discoveries"), cx - sweep_r - 10.f);
+        draw_bento_text(ui, card, title, july::tr("Favorites and new discoveries"), cx - sweep_r - 10.f);
         draw_hero_play_button(ui, play_id, btn_r, btn_it, playing, is_hero_loading(Page::radar), false, 15.f);
 
         if (btn_it.clicked) {
@@ -685,38 +642,7 @@ namespace july {
             draw_bento_sleeve(ui, {mx + ms * 0.04f, my - ms * 0.05f}, ms, 0.07f + 0.03f * hot, c0, fb0_t, fb0_b, false);
             ui.pop_clip();
         }
-
-        const float pad_x = stacked ? 18.f : 20.f;
-        const float tx = card.x + pad_x;
-        const float title_fs = (!stacked && card.w < 236.f) ? type::heading : type::heading + 1.f;
-        const float title_h = std::max(24.f, std::ceil(t.fs(title_fs) * 1.35f));
-        const float tw = std::max(72.f, art_guard - tx);
-        const float top_y = card.y + (stacked ? 16.f : 18.f);
-        ui.label({tx, top_y, tw, title_h}, title, t.style(title_fs, t.text, text::semibold));
-
-        const auto sub_st = t.style(type::caption, t.text_dim);
-        rec_.hero_wrap.clear();
-        p.wrap_into(rec_.hero_wrap, july::tr("Latest songs and albums"), sub_st.size, tw);
-        const float sub_lh = std::max(18.f, std::ceil(sub_st.size * 1.45f));
-        const size_t max_lines = std::min<size_t>(2, rec_.hero_wrap.size());
-        for (size_t i = 0; i < max_lines; ++i) {
-            ui.label({tx, top_y + title_h + 3.f + static_cast<float>(i) * sub_lh, tw, sub_lh}, rec_.hero_wrap[i], sub_st);
-        }
-
-        const auto new_st = t.style(type::micro, t.accent, text::semibold);
-        const float new_w = std::ceil(p.measure("NEW", new_st)) + 16.f;
-        const float badge_y = std::lerp(disc.y + (disc.h - 20.f) * 0.5f, card.bottom() - 16.f - 20.f, row_k);
-        const Rect badge{tx, badge_y, new_w, 20.f};
-        p.rect(badge, t.accent.with_alpha(t.dark ? 0.22f : 0.14f), 6.f);
-        ui.label(badge, "NEW", new_st, Align::center);
-
-        const ui::Color disc_rest = t.control_bg();
-        const ui::Color disc_bg = disc_rest.mix(t.text, (t.dark ? 0.08f : 0.045f) * hot);
-        const ui::Color disc_edge = t.surface_edge((t.dark ? 2.6f : 2.8f) + 1.8f * hot);
-        p.rect(disc, disc_bg, disc.w * 0.5f, disc_edge, 1.f);
-        const Rect ic = ui::center(disc, 15.f, 15.f);
-        const ui::Color ic_fg = (t.dark ? t.text.with_alpha(0.85f) : t.text.with_alpha(0.75f)).mix(t.text, hot);
-        p.icon("chevron-right", {ic.x + 1.5f * hot, ic.y, ic.w, ic.h}, ic_fg);
+        draw_bento_text(ui, card, title, july::tr("Latest songs and albums"), text_right);
 
         if (card_it.clicked) {
             browser_.open(Page::releases);
@@ -962,7 +888,6 @@ namespace july {
                 if (cr.bottom() < clip.y || cr.y > clip.bottom()) {
                     continue;
                 }
-                const bool stacked = mode == 0 || (hero_count == 3 && mode == 2 && i > 0);
                 const std::string_view title = july::tr(entry.title);
                 switch (entry.page) {
                     case Page::daily:

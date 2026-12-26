@@ -1425,13 +1425,13 @@ namespace july {
                 }
             };
             if (active) {
-                draw_pill(july::tr("Active"), true);
+                note(july::tr("Active"), true);
             }
             if (cand.word_timed) {
-                draw_pill(july::tr("Word-timed"), !active);
+                note(july::tr("Word-timed"), !active);
             }
             if (cand.has_romanization) {
-                draw_pill(july::tr("Romanization"), false);
+                note(july::tr("Romanization"), false);
             }
 
             std::string meta = cand.track.title;
