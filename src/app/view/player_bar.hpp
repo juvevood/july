@@ -30,12 +30,7 @@ namespace july {
         : Part(shell) {}
 
         // stage: how far the now-playing stage is up; chrome: visibility factor (fades during fullscreen idle).
-        void draw(ui::Ui &ui, ui::Rect strip, float stage, float stage_wide, float chrome = 1.f);
-        void draw_integrated(ui::Ui &ui, ui::Rect strip, float chrome = 1.f);
-        // Display name of the active stream's granted quality tier, or the configured tier before a stream loads.
-        std::string_view quality_label() const;
-        // Opens the audio quality picker menu anchored at (x, y).
-        void open_quality_menu(ui::Ui &ui, float x, float y);
+        void draw(ui::Ui &ui, ui::Rect strip, float stage, float chrome = 1.f);
 
     private:
         void stage_left(ui::Ui &ui, ui::Rect r, float stage);

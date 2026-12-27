@@ -25,11 +25,6 @@ struct glz::meta<july::GpuChoice> {
     static constexpr auto value = enumerate(integrated, discrete);
 };
 template <>
-struct glz::meta<july::Quality> {
-    using enum july::Quality;
-    static constexpr auto value = enumerate(standard, higher, exhigh, lossless, hires, master);
-};
-template <>
 struct glz::meta<july::TrialMode> {
     using enum july::TrialMode;
     static constexpr auto value = enumerate(skip, play);
