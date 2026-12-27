@@ -28,6 +28,11 @@ namespace july {
         both
     };
 
+    enum class LyricAlign : uint8_t {
+        center,
+        left
+    };
+
     struct LyricLine {
         double time; // finite, nonnegative seconds; lines are sorted in increasing time
         std::string text, translation, romanization;

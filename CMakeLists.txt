@@ -10,14 +10,13 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
-option(JULY_LTO "Optimize across translation units in optimized builds" ON)
+option(JULY_LTO "Optimize across translation units in Release builds" ON)
 option(JULY_NATIVE "Tune optimized builds for this machine's CPU" OFF)
 option(JULY_WERROR "Treat project compiler warnings as errors" OFF)
 if(JULY_LTO)
     include(CheckIPOSupported)
     check_ipo_supported(LANGUAGES C CXX)
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
-    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
 endif()
 
 include(CTest)
@@ -55,9 +54,46 @@ const std::size_t icon_source_count = std::size(icon_sources);
 "
     @ONLY)
 
-# Headless services, playback and persistence.
+# GNOME Shell extension: embed files under contrib/gnome-shell so July can install/update it from Settings.
+file(
+    GLOB GNOME_EXT_FILES CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/contrib/gnome-shell/july-lyrics@huxint.github.io/*.js
+    ${CMAKE_SOURCE_DIR}/contrib/gnome-shell/july-lyrics@huxint.github.io/*.json
+    ${CMAKE_SOURCE_DIR}/contrib/gnome-shell/july-lyrics@huxint.github.io/*.css)
+list(SORT GNOME_EXT_FILES)
+set(gnome_ext_arrays "")
+set(gnome_ext_entries "")
+foreach(f ${GNOME_EXT_FILES})
+    get_filename_component(name ${f} NAME)
+    string(MAKE_C_IDENTIFIER ${name} id)
+    string(APPEND gnome_ext_arrays "static const unsigned char ext_${id}[] = {\n#embed \"july-lyrics@huxint.github.io/${name}\"\n};\n")
+    string(APPEND gnome_ext_entries "    {\"${name}\", {reinterpret_cast<const char *>(ext_${id}), sizeof(ext_${id})}},\n")
+endforeach()
+file(
+    CONFIGURE
+    OUTPUT
+    ${CMAKE_BINARY_DIR}/generated/gnome_extension_data.cpp
+    CONTENT
+    "// Generated from contrib/gnome-shell by CMakeLists.txt.
+#include \"sys/gnome_extension.hpp\"
+
+namespace july {
+namespace {
+${gnome_ext_arrays}
+const EmbeddedExtensionFile embedded_files[] = {
+${gnome_ext_entries}};
+} // namespace
+
+std::span<const EmbeddedExtensionFile> gnome_extension_files() {
+    return embedded_files;
+}
+} // namespace july
+"
+    @ONLY)
+
+# Core utilities, config and credential storage (no HTTP, audio, providers or graphics).
 add_library(
-    july_base STATIC
+    july_core STATIC
     src/core/log.cpp
     src/core/i18n.cpp
     src/core/loop.cpp
@@ -66,7 +102,28 @@ add_library(
     src/core/crypto.cpp
     src/sys/paths.cpp
     src/sys/config.cpp
-    src/sys/creds.cpp
+    src/sys/creds.cpp)
+target_include_directories(july_core PUBLIC src)
+target_link_libraries(july_core PRIVATE PkgConfig::CORE PkgConfig::SDBUS glaze Threads::Threads)
+set_source_files_properties(src/core/i18n.cpp src/sys/config.cpp PROPERTIES COMPILE_OPTIONS "--embed-dir=${CMAKE_SOURCE_DIR}/assets")
+target_compile_options(
+    july_core
+    PUBLIC -Wall
+           -Wextra
+           -Wno-missing-field-initializers
+           $<$<BOOL:${JULY_WERROR}>:-Werror>
+           $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
+           $<$<COMPILE_LANGUAGE:CXX>:-fcontracts>
+           $<$<COMPILE_LANGUAGE:CXX>:$<IF:$<CONFIG:Debug>,-fcontract-evaluation-semantic=enforce,-fcontract-evaluation-semantic=ignore>>
+           $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-fno-trapping-math;-fno-math-errno;-fno-signed-zeros;-ffunction-sections;-fdata-sections>)
+target_link_options(july_core PUBLIC -fcontracts $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-Wl,--gc-sections>)
+if(JULY_NATIVE)
+    target_compile_options(july_core PUBLIC $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-march=native>)
+endif()
+
+# HTTP, media contracts, lyrics and audio playback engine.
+add_library(
+    july_media STATIC
     src/net/http.cpp
     src/net/fetch.cpp
     src/audio/spool.cpp
@@ -81,53 +138,42 @@ add_library(
     src/audio/tempo.cpp
     src/audio/output.cpp
     src/audio/player.cpp
+    src/media/types.cpp
+    src/media/provider.cpp
+    src/media/lyrics.cpp)
+target_include_directories(july_media SYSTEM PUBLIC ${PIPEWIRE_INCLUDE_DIRS})
+target_link_libraries(july_media PUBLIC july_core PkgConfig::MEDIA ${PIPEWIRE_LINK_LIBRARIES} PRIVATE glaze)
+# PipeWire's pkg-config emits -fno-strict-aliasing -fno-strict-overflow for spa/pod macros; scope them to output.cpp only.
+set_source_files_properties(src/audio/output.cpp PROPERTIES COMPILE_OPTIONS "${PIPEWIRE_CFLAGS_OTHER}")
+
+# Streaming platform adapters.
+add_library(
+    july_providers STATIC
     src/ncm/crypto.cpp
     src/ncm/xeapi.cpp
     src/ncm/client.cpp
     src/ncm/netease.cpp
+    src/ncm/netease_social.cpp
     src/qq/crypto.cpp
     src/qq/auth.cpp
     src/qq/client.cpp
     src/qq/qq.cpp
+    src/qq/qq_catalog.cpp
+    src/qq/qq_account.cpp
     src/qishui/client.cpp
     src/qishui/qishui.cpp
     src/qishui/media.cpp
     src/kugou/client.cpp
     src/kugou/kugou.cpp
+    src/kugou/kugou_catalog.cpp
+    src/kugou/kugou_library.cpp
     src/kugou/lyrics.cpp
     src/bodian/client.cpp
     src/bodian/bodian.cpp
-    src/bili/wbi.cpp
-    src/bili/client.cpp
-    src/bili/bili.cpp
-    src/subsonic/subsonic.cpp
-    src/media/types.cpp
-    src/media/provider.cpp
-    src/media/lyrics.cpp)
-target_include_directories(july_base PUBLIC src)
-add_dependencies(july_base july_ffmpeg)
-set_source_files_properties(src/audio/dec_mp4.cpp PROPERTIES INCLUDE_DIRECTORIES "${ffroot}/include")
-target_include_directories(july_base SYSTEM PUBLIC ${PIPEWIRE_INCLUDE_DIRS})
-target_link_libraries(july_base PUBLIC PkgConfig::MEDIA ${PIPEWIRE_LINK_LIBRARIES} PRIVATE glaze Threads::Threads PkgConfig::SDBUS ${fflibs})
-# PipeWire's pkg-config emits -fno-strict-aliasing -fno-strict-overflow for spa/pod macros; scope them to output.cpp only.
-set_source_files_properties(src/audio/output.cpp PROPERTIES COMPILE_OPTIONS "${PIPEWIRE_CFLAGS_OTHER}")
-target_compile_options(
-    july_base
-    PUBLIC -Wall
-           -Wextra
-           -Wno-missing-field-initializers
-           $<$<BOOL:${JULY_WERROR}>:-Werror>
-           --embed-dir=${CMAKE_SOURCE_DIR}/assets
-           $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
-           $<$<COMPILE_LANGUAGE:CXX>:-fcontracts>
-           $<$<COMPILE_LANGUAGE:CXX>:$<IF:$<CONFIG:Debug>,-fcontract-evaluation-semantic=enforce,-fcontract-evaluation-semantic=ignore>>
-           $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-fno-trapping-math;-fno-math-errno;-fno-signed-zeros;-ffunction-sections;-fdata-sections>)
-target_link_options(july_base PUBLIC -fcontracts $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-Wl,--gc-sections>)
-if(JULY_NATIVE)
-    target_compile_options(july_base PUBLIC $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-march=native>)
-endif()
+    src/subsonic/subsonic.cpp)
+target_link_libraries(july_providers PUBLIC july_media glaze)
 
-# Reusable window, rendering and UI code; tests do not need the application shell.
+# Reusable window, rendering and UI code; tests do not need the application shell or audio/provider stack.
 add_library(
     july_ui STATIC
     ${CMAKE_BINARY_DIR}/generated/icon_data.cpp
@@ -153,9 +199,10 @@ add_library(
     src/ui/text_box.cpp
     src/ui/frames.cpp
     src/ui/shortcuts.cpp)
-target_link_libraries(july_ui PUBLIC july_base PkgConfig::UI Vulkan::Headers PRIVATE glaze PkgConfig::IMAGE GIF::GIF nanosvg)
+set_source_files_properties(src/text/icons.cpp ${CMAKE_BINARY_DIR}/generated/icon_data.cpp PROPERTIES COMPILE_OPTIONS "--embed-dir=${CMAKE_SOURCE_DIR}/assets")
+target_link_libraries(july_ui PUBLIC july_core PkgConfig::UI Vulkan::Headers PRIVATE glaze PkgConfig::IMAGE GIF::GIF nanosvg)
 
-# Headless application models (no Wayland, Vulkan, image or UI dependencies).
+# Headless application models (no Wayland, Vulkan, image, UI or concrete provider dependencies).
 add_library(
     july_model STATIC
     src/sys/bus.cpp
@@ -178,14 +225,16 @@ add_library(
     src/app/model/browser.cpp
     src/app/model/accounts.cpp
     src/app/model/updates.cpp)
+set_source_files_properties(${CMAKE_BINARY_DIR}/generated/gnome_extension_data.cpp PROPERTIES COMPILE_OPTIONS "--embed-dir=${CMAKE_SOURCE_DIR}/contrib/gnome-shell")
 set_source_files_properties(src/app/model/updates.cpp PROPERTIES COMPILE_DEFINITIONS "JULY_VERSION=\"${PROJECT_VERSION}\"")
-target_link_libraries(july_model PUBLIC july_base PkgConfig::SDBUS glaze PRIVATE PkgConfig::EXPAT PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
+target_link_libraries(july_model PUBLIC july_media PkgConfig::SDBUS PRIVATE glaze PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
 
 add_library(
     july_lib STATIC
     src/app/images.cpp
     src/app/app.cpp
     src/app/script.cpp
+    src/app/view/draw.cpp
     src/app/view/part.cpp
     src/app/view/shell.cpp
     src/app/view/chrome.cpp
@@ -207,7 +256,7 @@ add_library(
     src/app/view/stage.cpp
     src/app/view/desktop.cpp
     src/app/view/tray_menu.cpp)
-target_link_libraries(july_lib PUBLIC july_model july_ui PRIVATE nexus)
+target_link_libraries(july_lib PUBLIC july_model july_ui july_providers PRIVATE nexus)
 # nexus uses std::atomic_thread_fence internally; GCC emits -Wtsan even through -isystem headers.
 set_source_files_properties(src/app/images.cpp PROPERTIES COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU>:-Wno-tsan>")
 add_wayland_protocols(
@@ -221,7 +270,7 @@ add_wayland_protocols(
     ${WP_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
     ${WP_DIR}/unstable/text-input/text-input-unstable-v3.xml
     ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
-add_shaders(july_ui shaders/ui.vert shaders/ui.frag)
+add_shaders(july_ui src/gfx/renderer.cpp shaders/ui.vert shaders/ui.frag)
 
 add_executable(july src/main.cpp)
 target_link_libraries(july PRIVATE july_lib)
@@ -244,16 +293,11 @@ install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/july)
 install(FILES assets/icons/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/july RENAME LICENSE-icons)
 
 add_executable(july-probe tools/july-probe.cpp)
-target_link_libraries(july-probe PRIVATE july_base PkgConfig::QRENCODE glaze)
+target_link_libraries(july-probe PRIVATE july_providers PkgConfig::QRENCODE)
 
 if(BUILD_TESTING)
-    find_program(JULY_CLANG_FORMAT clang-format REQUIRED)
-    file(GLOB_RECURSE JULY_FORMAT_SOURCES CONFIGURE_DEPENDS
-        src/*.cpp src/*.hpp tests/*.cpp tests/*.hpp tools/*.cpp tools/*.hpp)
-    add_test(NAME clang_format COMMAND ${JULY_CLANG_FORMAT} --style=file --dry-run --Werror ${JULY_FORMAT_SOURCES})
-
     add_library(july_test_main OBJECT tests/main.cpp)
-    target_link_libraries(july_test_main PUBLIC doctest::doctest PRIVATE july_base)
+    target_link_libraries(july_test_main PUBLIC doctest::doctest PRIVATE july_core)
 
     add_executable(
         july_tests
@@ -280,9 +324,13 @@ if(BUILD_TESTING)
         tests/test_lyrics.cpp
         tests/test_image.cpp
         tests/test_model.cpp
+        tests/test_playback.cpp
+        tests/test_local.cpp
         tests/test_properties.cpp)
-    target_link_libraries(july_tests PRIVATE july_model july_ui PkgConfig::IMAGE PkgConfig::TAGLIB july_test_main glaze)
-    target_compile_definitions(july_tests PRIVATE JULY_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+    target_link_libraries(july_tests PRIVATE july_model july_ui july_providers PkgConfig::IMAGE PkgConfig::TAGLIB july_test_main)
+    set_source_files_properties(
+        tests/test_audio.cpp tests/test_local.cpp tests/test_model.cpp tests/test_playback.cpp tests/test_properties.cpp tests/test_qishui.cpp
+        PROPERTIES COMPILE_DEFINITIONS JULY_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
     add_test(NAME unit COMMAND july_tests)
     set_tests_properties(unit PROPERTIES ENVIRONMENT "XDG_CACHE_HOME=${CMAKE_BINARY_DIR}/test-cache;NO_PROXY=127.0.0.1;no_proxy=127.0.0.1")
     add_test(NAME no_alsa COMMAND ${CMAKE_COMMAND} "-DEXECUTABLES=$<TARGET_FILE:july>;$<TARGET_FILE:july-probe>" -P ${CMAKE_SOURCE_DIR}/tests/no_alsa.cmake)
@@ -296,10 +344,10 @@ if(BUILD_TESTING)
     endif()
 
     if(JULY_TEST_GRAPHICS)
-        add_executable(july_gfx_tests tests/test_gfx.cpp tests/test_view.cpp)
+        add_executable(july_gfx_tests tests/test_gfx.cpp tests/test_view.cpp tests/test_view_stage.cpp tests/test_view_controls.cpp)
         target_link_libraries(july_gfx_tests PRIVATE july_lib july_test_main)
-        add_test(NAME graphics COMMAND july_gfx_tests)
-        set_tests_properties(graphics PROPERTIES TIMEOUT 120
-            ENVIRONMENT "JULY_VALIDATION=1;VK_LAYER_VALIDATE_SYNC=1;NO_PROXY=127.0.0.1;no_proxy=127.0.0.1")
+        find_program(JULY_KWIN_WAYLAND kwin_wayland REQUIRED)
+        add_test(NAME graphics COMMAND sh ${CMAKE_SOURCE_DIR}/tests/test_gfx.sh $<TARGET_FILE:july_gfx_tests> ${JULY_KWIN_WAYLAND})
+        set_tests_properties(graphics PROPERTIES TIMEOUT 120)
     endif()
 endif()

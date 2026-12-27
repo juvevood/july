@@ -14,6 +14,7 @@
 #include "audio/eq.hpp"
 #include "core/i18n.hpp"
 #include "core/result.hpp"
+#include "media/lyrics.hpp"
 #include "text/style.hpp"
 
 namespace july {
@@ -37,11 +38,6 @@ namespace july {
     enum class ProgressStyle : uint8_t {
         wave,
         line
-    };
-
-    enum class LyricAlign : uint8_t {
-        center,
-        left
     };
 
     inline constexpr double min_scroll_speed = 0.5, max_scroll_speed = 3.0;
