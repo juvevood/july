@@ -121,7 +121,7 @@ namespace july {
             uint64_t serial = 0;
             uint64_t visit = 0;
             ui::Hysteresis two_col, stacked_hdr, compact_recent;
-            SharedSlot seg_slot, recent_slot;
+            SharedSlot range_slot, recent_slot;
             Store::ListeningStats cache;
             std::vector<Track> tracks;
         };
