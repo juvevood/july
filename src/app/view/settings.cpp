@@ -32,6 +32,7 @@ namespace july {
         constexpr std::array<int, 6> frame_rates{0, 30, 60, 90, 120, 144};
         constexpr std::array<int, 5> crossfade_seconds{0, 2, 4, 6, 8};
         constexpr std::array<double, 6> playback_speeds{0.5, 0.75, 1.0, 1.25, 1.5, 2.0};
+        constexpr std::array<double, 6> scroll_speeds{0.5, 0.75, 1.0, 1.5, 2.0, 3.0};
 
         struct Category {
             std::string_view icon, title;
@@ -42,18 +43,6 @@ namespace july {
             {"captions", "Lyrics"},
             {"music", "Services"},
             {"settings", "General"},
-        }};
-
-        struct QualitySpec {
-            std::string_view name, format, detail;
-        };
-        constexpr std::array<QualitySpec, 6> quality_specs{{
-            {"Standard", "128 kbps", "Compact stream for everyday listening"},
-            {"High", "192 kbps", "Balanced clarity with modest bandwidth"},
-            {"Very high", "320 kbps", "Crisp high-bitrate stereo detail"},
-            {"Lossless", "FLAC 16-bit", "CD-quality lossless audio when available"},
-            {"Hi-Res", "FLAC 24-bit", "Studio master depth and extended harmonics"},
-            {"Master", "FLAC 24-bit / 192 kHz", "Original studio master or AI-restored master stream"},
         }};
 
         bool same_color(std::string_view a, std::string_view b) {
@@ -326,7 +315,7 @@ namespace july {
                 font_scan_thread_.join();
                 system_fonts_ = std::move(scanned_fonts_);
             } else {
-                system_fonts_ = text::list_system_fonts();
+                system_fonts_ = std::make_shared<const std::vector<text::FontInfo>>(text::list_system_fonts());
             }
         }
         auto matches_tag = [](const text::FontInfo &f, std::string_view tag) {
@@ -353,7 +342,7 @@ namespace july {
         };
         const float init_w = ui.width >= 720 ? std::min(680.f, ui.width - 40) : std::min(460.f, ui.width - 40);
         const float init_h = std::min(536.f, ui.height - 64);
-        ui.open_modal(init_w, init_h, [this, &spec, matches_tag, st = State{.draft = initial, .filter = init_filter}](ui::Ui &u, Rect r) mutable {
+        ui.open_modal(init_w, init_h, [this, &spec, matches_tag, fonts = system_fonts_, st = State{.draft = initial, .filter = init_filter}](ui::Ui &u, Rect r) mutable {
             auto &p = u.painter();
             const auto &t = u.theme();
             const std::string &current = env_.config.theme.fonts.*(spec.member);
@@ -447,7 +436,7 @@ namespace july {
                     st.matches.push_back(nullptr); // use the default family
                 }
                 const auto match = matches_query(q);
-                for (const auto &f : *system_fonts_) {
+                for (const auto &f : *fonts) {
                     if (match(f.family) && matches_tag(f, tag)) {
                         st.matches.push_back(&f);
                     }
@@ -622,7 +611,7 @@ namespace july {
             // Resolve which font to showcase in the live specimen card: keyboard > hovered > staged draft.
             const text::FontInfo *draft_info = nullptr;
             if (!st.draft.empty()) {
-                if (auto it = std::ranges::find(*system_fonts_, st.draft, &text::FontInfo::family); it != system_fonts_->end()) {
+                if (auto it = std::ranges::find(*fonts, st.draft, &text::FontInfo::family); it != fonts->end()) {
                     draft_info = &*it;
                 }
             }
@@ -984,7 +973,7 @@ namespace july {
             } else if (!font_scan_started_) {
                 font_scan_started_ = true;
                 font_scan_thread_ = std::jthread([this] {
-                    scanned_fonts_ = text::list_system_fonts();
+                    scanned_fonts_ = std::make_shared<const std::vector<text::FontInfo>>(text::list_system_fonts());
                     font_scan_ready_.store(true, std::memory_order_release);
                 });
             }
@@ -1171,21 +1160,9 @@ namespace july {
     }
 
     void SettingsPage::playback_tab(ui::Ui &ui, Rows &rows) {
-        // Playback: audio quality summary + selector, output & timing controls, equalizer, and listening behavior.
-        const std::array<std::string_view, 6> names{july::tr("Standard"), july::tr("High"), july::tr("Very high"), july::tr("Lossless"), "Hi-Res", july::tr("Master")};
-        const std::array<std::string_view, 6> values{"standard", "higher", "exhigh", "lossless", "hires", "master"};
-        int quality = static_cast<int>(env_.config.playback.quality);
+        // Playback: output & timing controls, equalizer, and listening behavior.
         const bool skip_now = env_.config.playback.trial == TrialMode::skip;
         const bool norm_now = env_.config.playback.normalize;
-
-        const Rect head_row = rows.row(72, true, false);
-        if (head_row.bottom() >= ui.clip().y && head_row.y <= ui.clip().bottom()) {
-            quality_header(ui, head_row.inset(20, 14), quality);
-        }
-
-        if (rows.segmented("quality", july::tr("Audio quality"), {}, names, quality, false, true)) {
-            shell_.set_setting("playback", "quality", std::format("\"{}\"", values[static_cast<size_t>(quality)]));
-        }
 
         // Output device, sample-rate passthrough, crossfade, and playback speed.
         {
@@ -1771,6 +1748,21 @@ namespace july {
             shell_.set_setting("interface", "language", language == 0 ? "\"zh\"" : "\"en\"");
         }
         {
+            static constexpr std::array<std::string_view, 6> spd_labels{"0.5x", "0.75x", "1x", "1.5x", "2x", "3x"};
+            int spd_idx = -1;
+            const double cur_speed = clamp_scroll_speed(env_.config.interface.scroll_speed);
+            for (size_t i = 0; i < scroll_speeds.size(); ++i) {
+                if (std::abs(scroll_speeds[i] - cur_speed) < 0.01) {
+                    spd_idx = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (rows.segmented("scroll-speed", july::tr("Scroll speed"), {}, spd_labels, spd_idx, false, false)) {
+                const double spd = scroll_speeds[static_cast<size_t>(spd_idx)];
+                shell_.set_setting("interface", "scroll_speed", std::format("{:.2f}", spd));
+            }
+        }
+        {
             auto name = [](int fps) {
                 return fps == 0 ? std::string(july::tr("Display rate")) : std::to_string(fps) + " fps";
             };
@@ -1912,82 +1904,6 @@ namespace july {
                 p.text(tx, b2, status_str, t.style(type::caption, status_col), text_w);
             }
         }
-    }
-
-    // Precision audio quality readout paired with a real-time multi-band acoustic spectrum driven by output levels.
-    void SettingsPage::quality_header(ui::Ui &ui, Rect r, int quality) {
-        auto &p = ui.painter();
-        const auto &t = ui.theme();
-        const auto idx = std::min(static_cast<size_t>(std::max(quality, 0)), quality_specs.size() - 1);
-        const auto &spec = quality_specs[idx];
-
-        const float dt = meter_time_ > 0 ? static_cast<float>(ui.now - meter_time_) : 0.f;
-        meter_.follow(playback_.player().levels(), dt);
-        meter_time_ = ui.now;
-
-        float right = r.right();
-        if (r.w >= 380) {
-            constexpr int bars = 14;
-            constexpr float bw = 2.5f, gap = 3.f, max_h = 26.f;
-            constexpr float meter_w = bars * bw + (bars - 1) * gap;
-            const bool active = playback_.playing() && !playback_.player().buffering() && t.motion > 0;
-            const float live = ui.anim(ui.id("audio-spectrum-live"), active ? 1.f : 0.f, 280);
-            const float mx = right - meter_w, cy = r.y + r.h / 2;
-            const float low = meter_.band(0), mid = meter_.band(1), high = meter_.band(2);
-            constexpr float tau = 2 * std::numbers::pi_v<float>;
-            for (int i = 0; i < bars; ++i) {
-                const float u = static_cast<float>(i) / static_cast<float>(bars - 1);
-                // Smoothly blend sub-bass/kick on the left, vocals/midrange in the centre, and air/transients on the right.
-                const float band = u < 0.45f ? std::lerp(low, mid, u / 0.45f) : std::lerp(mid, high, (u - 0.45f) / 0.55f);
-                const float arch = std::sin(std::numbers::pi_v<float> * (0.12f + 0.76f * u));
-                const float ripple = 0.5f + 0.5f * std::sin(tau * static_cast<float>(std::fmod(ui.now * (1.5 + 0.19 * i), 1.0)) + static_cast<float>(i) * 0.85f);
-                const float energy = std::clamp((0.84f * band + 0.16f * ripple * live) * (0.68f + 0.32f * arch), 0.f, 1.f);
-                const float h = bw + (max_h - bw) * energy;
-                const ui::Color bar_c = t.text.with_alpha(0.14f).mix(t.accent.with_alpha(0.65f + 0.35f * energy), std::clamp(energy * 1.35f + 0.18f * live, 0.f, 1.f));
-                p.rect({mx + static_cast<float>(i) * (bw + gap), cy - h / 2, bw, h}, bar_c, bw / 2);
-            }
-            if (live > 0.005f || meter_.moving()) {
-                ui.keep_animating();
-            }
-            right = mx - 14;
-
-            const auto &player = playback_.player();
-            const auto &stream_spec = playback_.stream_spec();
-            const float info_a =
-                ui.anim(ui.id("audio-live-info"),
-                        playback_.current() && r.w >= 480 && (!player.codec().empty() || !stream_spec.format.empty() || !playback_.level().empty()) ? 1.f : 0.f, pace::steady);
-            if (info_a > 0.01f) {
-                Fade fade(p, info_a);
-                const std::string_view tier_sv = quality_name(playback_.level());
-                const std::string_view codec_sv = !player.codec().empty() ? player.codec() : std::string_view(stream_spec.format);
-                const uint32_t rate_hz = player.format().rate > 0 ? player.format().rate : static_cast<uint32_t>(std::max(0, stream_spec.sample_rate));
-                SmallText<64> tech;
-                if (!codec_sv.empty() && (rate_hz > 0 || stream_spec.bit_depth > 0)) {
-                    tech = audio_spec_label(codec_sv, stream_spec.bit_depth, rate_hz);
-                }
-                const float col_w = std::min(148.f, std::max(0.f, right - r.x - 180));
-                if (col_w > 48) {
-                    if (!tier_sv.empty() && tech.len != 0) {
-                        ui.label({right - col_w, r.y + 3, col_w, 18}, tier_sv, t.style(type::caption, t.text, text::medium), Align::right);
-                        ui.label({right - col_w, r.y + 22, col_w, 18}, tech, t.style(type::micro, t.faint(), text::tabular_nums), Align::right);
-                    } else {
-                        const std::string_view single = tech.len != 0 ? std::string_view(tech) : tier_sv;
-                        ui.label({right - col_w, r.y + (r.h - 18) / 2, col_w, 18}, single, t.style(type::caption, t.text_dim, text::tabular_nums), Align::right);
-                    }
-                    right -= col_w + 12;
-                }
-            }
-        }
-
-        const float left_w = std::max(0.f, right - r.x);
-        const auto title_st = t.style(type::lead, t.text, text::semibold);
-        const auto title_sv = july::tr(spec.name);
-        const auto [b1, b2] = two_line_baselines(p, r, title_st.size, t.fs(type::caption), 4.f);
-        const float tw = p.text(r.x, b1, title_sv, title_st, left_w);
-        if (const auto format_st = t.style(type::caption, t.text_dim, text::tabular_nums); tw + 10 + p.measure(spec.format, format_st) <= left_w) {
-            p.text(r.x + tw + 10, b1, spec.format, format_st);
-        }
-        p.text(r.x, b2, july::tr(spec.detail), t.style(type::caption, t.text_dim), left_w);
     }
 
     // A window in miniature, in the colours of a theme: sidebar, page with covers, and a player bar.

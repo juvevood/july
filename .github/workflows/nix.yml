@@ -9,6 +9,7 @@ on:
       - docs/**
       - packaging/**
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

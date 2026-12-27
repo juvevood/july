@@ -935,6 +935,9 @@ namespace july {
                     if (page == Page::playlist && info->collected) {
                         info->collected = library_.reconcile({card.source, card.instance}, Library::Preference::playlist, card.id, *info->collected, revision);
                     }
+                    if (info->cover.empty() && (page == Page::liked ? lib.liked.cover.empty() : card.cover.empty())) {
+                        info->cover = std::string(first_track_cover(*r));
+                    }
                     list->playlist = std::make_shared<PlaylistInfo>(std::move(*info));
                     if (page == Page::playlist) {
                         each_route([&](Route &route) {
@@ -944,7 +947,7 @@ namespace july {
                         });
                     } else {
                         if (!list->playlist->cover.empty()) {
-                            lib.liked.cover = list->playlist->cover;
+                            library_.set_liked_cover({card.source, card.instance}, list->playlist->cover, prefetch);
                         }
                         if (list->playlist->commentable) {
                             lib.liked.commentable = *list->playlist->commentable;
@@ -1028,6 +1031,9 @@ namespace july {
             return;
         }
         if (route_.list) {
+            if (route_.page == Page::playlist && (route_.list->saving_order || library_.writing({route_.card.source, route_.card.instance}, route_.card.id))) {
+                return;
+            }
             spawn(load_list(route_.list, route_.page, route_.card, false));
         } else {
             ensure();
@@ -1246,7 +1252,9 @@ namespace july {
         } else {
             std::rotate(first + to, first + from, first + from + 1);
         }
+        ++list->gen;
         ++list->version;
+        list->loading = list->refreshing = false;
         selection_.selected = to;
         list->saving_order = true;
         env_.redraw();
@@ -1271,12 +1279,15 @@ namespace july {
         }
         library_.finish_write(playlist);
         if (!fresh) {
+            ++list->gen;
+            list->loading = list->refreshing = false;
             list->error = fresh.error();
             co_return env_.notify(july::trf("Could not refresh playlist order: {}", fresh.error()), "triangle-alert", true);
         }
         const bool confirmed = std::ranges::equal(*fresh, order, [](const Track &a, const Track &b) {
             return same(a, b) && a.type == b.type;
         });
+        ++list->gen;
         list->tracks = std::move(*fresh);
         ++list->version;
         list->succeed(env_.now(), false);
@@ -1301,13 +1312,13 @@ namespace july {
             return route.page == Page::local_playlist && route.card.id == card_id;
         };
         std::erase_if(history_, matches);
-        std::erase_if(forward_, matches);
         if (matches(route_)) {
             if (!back()) {
                 const Page fallback = supports(Page::recommend, active_.source, active_.instance) ? Page::recommend : Page::local;
                 enter({.page = fallback, .card = {.source = active_.source, .instance = active_.instance}}, -1, true);
             }
         }
+        std::erase_if(forward_, matches);
         env_.redraw();
     }
 

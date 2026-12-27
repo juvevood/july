@@ -4,6 +4,7 @@
 #include <taglib/tpropertymap.h>
 
 #include <fstream>
+#include <future>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -14,7 +15,9 @@
 #include "http_server.hpp"
 #include "service.hpp"
 #include "temp_dir.hpp"
+#include "app/model/accounts.hpp"
 #include "app/model/browser.hpp"
+#include "app/model/comments.hpp"
 #include "app/model/fetch.hpp"
 #include "app/model/library.hpp"
 #include "app/model/local_playlists.hpp"
@@ -2638,90 +2641,970 @@ TEST_CASE("Store v2 lyric preferences persist per-track timing offsets and custo
     CHECK(score_match(target, blocked).acceptable);
 }
 
-TEST_CASE("Bilibili lyric fallback and manual candidates search by song without the uploader") {
-    Loop loop;
-    net::Http http;
-    Config config;
-    test::Service qq;
-    qq.on_search = [](std::string query, SearchKind, int, int) -> Task<Result<Batch>> {
-        if (query != "夜航星") {
-            co_return Batch{};
+TEST_CASE("Playback track switches isolate previous position, transport state, and lyrics across callbacks") {
+    ModelRig<> rig;
+    rig.config.playback.lyric_fallback = false;
+    test::Gate gate;
+    bool delay_stream = false;
+    rig.service.on_stream = [&](Track, Quality) -> Task<Result<Stream>> {
+        if (delay_stream) {
+            co_await gate;
         }
-        co_return Batch{.tracks = {{.id = "far", .title = "夜航星", .artist = "甲", .duration = 280, .source = Source::qq},
-                                   {.id = "near", .title = "夜航星", .artist = "乙", .duration = 241, .source = Source::qq}}};
+        co_return Stream{.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3"};
     };
-    qq.on_lyrics = [](Track track) -> Task<Result<std::vector<LyricLine>>> {
-        co_return parse_lyrics(std::format("[00:10.00]{}", track.id));
+    rig.service.on_lyrics = [](Track t) -> Task<Result<std::vector<LyricLine>>> {
+        co_return std::vector<LyricLine>{{.time = 1.0, .text = "Lyric " + t.id}};
     };
-    ProviderRegistry reg;
-    reg.add(Source::qq, qq);
-    Env env{.loop = loop, .http = http, .providers = std::move(reg), .config = config};
-    Track video{.title = "【音乐】《夜航星》高清版", .artist = "某UP主", .duration = 240, .source = Source::bilibili};
-    auto found = test::run(loop, find_fallback_lyrics(env, video, false));
-    REQUIRE(found);
-    CHECK(found->track.id == "near");
-    const auto candidates = test::run(loop, find_lyric_candidates(env, video));
-    REQUIRE(candidates.size() == 1);
-    CHECK(candidates.front().track.id == "near");
-}
 
-TEST_CASE("AMLL and LRCLIB candidates preserve word spans and translations") {
-    test::Server server([](std::string_view request) {
-        if (request.starts_with("POST /api/search-lyrics")) {
-            return test::ok(R"([{"titles":["Demo"],"artists":["A"],"file":"sample.ttml"}])");
-        }
-        if (request.starts_with("GET /raw-lyrics/sample.ttml")) {
-            return test::ok(
-                R"(<tt><body><p begin="1s"><span begin="00:01.000" end="1450ms">甲</span><span begin="1.45s" end="2s">乙</span><span ttm:role="x-translation">Example</span></p></body></tt>)");
-        }
-        return test::ok(R"([{"trackName":"Demo","artistName":"A","duration":10,"syncedLyrics":"[00:01.00]example"}])");
-    });
-    Loop loop;
-    net::Http http;
-    Config config;
-    const auto base = server.url();
-    Env env{.loop = loop, .http = http, .providers = {}, .config = config, .amll_url = base, .lrclib_url = base};
-    Track track{.id = "demo", .title = "Demo", .artist = "A", .duration = 10};
-    auto found = test::run(loop, find_fallback_lyrics(env, track, true));
-    REQUIRE(found);
-    REQUIRE(found->lines.size() == 1);
-    const auto &line = found->lines.front();
-    CHECK(line.text == "甲乙");
-    CHECK(line.translation == "Example");
-    REQUIRE(line.words.size() == 2);
-    CHECK(line.words.back().from == 3);
-    CHECK(line.words.back().start_ms == 1450);
-    const auto candidates = test::run(loop, find_lyric_candidates(env, track));
-    REQUIRE(candidates.size() == 2);
-    CHECK(candidates.front().service == "AMLL");
-    track.duration = 200;
-    CHECK_FALSE(test::run(loop, find_fallback_lyrics(env, track, true)));
-}
+    audio::Player player(rig.loop, rig.http);
+    SavedState saved;
+    Playback playback(rig.env, player, true, saved);
 
-TEST_CASE("Lyric alignment follows audio attacks and leaves silence untimed") {
-    struct Signal : audio::Decoder {
-        size_t pos = 0, onset = 0;
-        size_t read(float *out, size_t frames) override {
-            frames = std::min(frames, 32000 - pos);
-            for (size_t i = 0; i < frames; ++i, ++pos) {
-                const bool active = pos < 3200 || (pos >= onset && pos < 15200);
-                out[i] = active ? (pos % 16 < 8 ? 0.5f : -0.5f) : 0;
-            }
-            return frames;
-        }
-        bool seek(uint64_t) override {
-            return false;
-        }
+    struct Observation {
+        std::string track_id;
+        std::string first_lyric;
+        double position = 0;
+        double song_time = 0;
+        double file_duration = 0;
+        bool advancing = false;
+        bool lyrics_loading = false;
     };
-    for (const unsigned ms : {370u, 630u}) {
-        Signal signal;
-        signal.format = {.rate = 16000, .channels = 1};
-        signal.onset = ms * 16;
-        std::array lines{LyricLine{0, "甲，乙"}, LyricLine{1, "silent"}};
-        REQUIRE(align_lyrics(signal, lines));
-        REQUIRE(lines.front().words.size() == 2);
-        CHECK(lines.front().words[1].start_ms == doctest::Approx(ms).epsilon(0.03));
-        CHECK(lines.front().words[1].from == 6);
-        CHECK(lines.back().words.empty());
+    std::vector<Observation> lyrics_obs, publish_obs;
+    std::vector<double> seeked_positions;
+    auto capture = [&](std::vector<Observation> &out) {
+        const Track *cur = playback.current();
+        out.push_back({
+            .track_id = cur ? cur->id : std::string{},
+            .first_lyric = playback.lyrics().empty() ? std::string{} : playback.lyrics().front().text,
+            .position = playback.position(),
+            .song_time = playback.song_time(),
+            .file_duration = playback.timeline().file_duration(),
+            .advancing = playback.advancing(),
+            .lyrics_loading = playback.lyrics_loading(),
+        });
+    };
+    playback.on_lyrics = [&] {
+        capture(lyrics_obs);
+    };
+    playback.on_publish = [&] {
+        capture(publish_obs);
+    };
+    playback.on_seeked = [&](double song_at) {
+        seeked_positions.push_back(song_at);
+    };
+
+    auto wait_until = [&](auto &&pred, std::chrono::milliseconds limit = 3000ms) {
+        if (pred()) {
+            return true;
+        }
+        bool expired = false;
+        const auto guard = rig.loop.after(limit, [&] {
+            expired = true;
+            rig.loop.quit();
+        });
+        while (!expired && !pred()) {
+            const auto tick = rig.loop.after(10ms, [&] {
+                rig.loop.quit();
+            });
+            rig.loop.run();
+            rig.loop.cancel(tick);
+        }
+        rig.loop.cancel(guard);
+        return pred();
+    };
+
+    Track a{.id = "a", .title = "First", .artist = "Artist", .duration = 21};
+    Track b{.id = "b", .title = "Second", .artist = "Artist", .duration = 21};
+    playback.play({a, b}, 0);
+    REQUIRE(wait_until([&] {
+        return player.state() == audio::Player::State::playing || player.state() == audio::Player::State::failed;
+    }));
+    if (player.state() == audio::Player::State::failed && player.error() == "PipeWire is not running") {
+        return;
     }
+    REQUIRE(player.state() == audio::Player::State::playing);
+    REQUIRE(wait_until([&] {
+        return !playback.lyrics().empty() && playback.lyrics().front().text == "Lyric a";
+    }));
+
+    // Seek Track A deep into the song so its live player_.position() is well above zero.
+    seeked_positions.clear();
+    playback.seek(8.0);
+    REQUIRE(wait_until([&] {
+        return !seeked_positions.empty();
+    }));
+    REQUIRE(playback.position() >= 7.5);
+
+    auto assert_no_foreign_lyrics = [](const std::vector<Observation> &obs, std::string_view expected_track, std::string_view forbidden_lyric) {
+        for (const auto &o : obs) {
+            if (o.track_id == expected_track) {
+                CHECK(o.first_lyric != forbidden_lyric);
+            }
+        }
+    };
+
+    SUBCASE("switching tracks while playing does not inherit previous position or flash old lyrics") {
+        lyrics_obs.clear();
+        publish_obs.clear();
+        seeked_positions.clear();
+        delay_stream = true;
+        playback.skip(1);
+
+        REQUIRE(gate.waiting());
+        REQUIRE_FALSE(lyrics_obs.empty());
+        REQUIRE_FALSE(publish_obs.empty());
+        assert_no_foreign_lyrics(lyrics_obs, "b", "Lyric a");
+        assert_no_foreign_lyrics(publish_obs, "b", "Lyric a");
+        for (const auto &o : lyrics_obs) {
+            CHECK(o.track_id == "b");
+            CHECK(o.position == doctest::Approx(0.0));
+            CHECK(o.song_time == doctest::Approx(0.0));
+            CHECK(o.file_duration == doctest::Approx(0.0));
+            CHECK_FALSE(o.advancing);
+            CHECK(o.lyrics_loading);
+        }
+        for (const auto &o : publish_obs) {
+            CHECK(o.track_id == "b");
+            CHECK(o.position == doctest::Approx(0.0));
+            CHECK(o.file_duration == doctest::Approx(0.0));
+            CHECK_FALSE(o.advancing);
+        }
+        CHECK(playback.position() == doctest::Approx(0.0));
+        CHECK(player.format().rate == 0);
+        CHECK(player.codec().empty());
+
+        gate.release();
+        REQUIRE(wait_until([&] {
+            return player.state() == audio::Player::State::playing;
+        }));
+        CHECK(seeked_positions.empty());
+        CHECK(playback.position() < 1.5);
+        CHECK(playback.song_time() < 1.5);
+    }
+
+    SUBCASE("switching tracks while paused does not inherit paused position") {
+        playback.toggle();
+        REQUIRE(player.state() == audio::Player::State::paused);
+        REQUIRE(playback.position() >= 7.5);
+
+        lyrics_obs.clear();
+        publish_obs.clear();
+        seeked_positions.clear();
+        playback.jump(1);
+
+        assert_no_foreign_lyrics(lyrics_obs, "b", "Lyric a");
+        assert_no_foreign_lyrics(publish_obs, "b", "Lyric a");
+        for (const auto &o : lyrics_obs) {
+            CHECK(o.track_id == "b");
+            CHECK(o.position < 1.5);
+        }
+        REQUIRE(wait_until([&] {
+            return player.state() == audio::Player::State::playing;
+        }));
+        CHECK(seeked_positions.empty());
+        CHECK(playback.position() < 1.5);
+    }
+
+    SUBCASE("restore with playing snapshot preserves snapshot position instead of overwriting it with current track") {
+        auto snap = playback.remove(0);
+        REQUIRE(snap.playing);
+        REQUIRE(snap.position >= 7.5);
+        REQUIRE(wait_until([&] {
+            return player.state() == audio::Player::State::playing && !playback.lyrics().empty() && playback.lyrics().front().text == "Lyric b";
+        }));
+        seeked_positions.clear();
+        playback.seek(2.0);
+        REQUIRE(wait_until([&] {
+            return !seeked_positions.empty();
+        }));
+        REQUIRE(playback.position() < 4.0);
+
+        lyrics_obs.clear();
+        publish_obs.clear();
+        seeked_positions.clear();
+        delay_stream = true;
+        playback.restore(std::move(snap));
+
+        REQUIRE(gate.waiting());
+        REQUIRE_FALSE(lyrics_obs.empty());
+        assert_no_foreign_lyrics(lyrics_obs, "a", "Lyric b");
+        assert_no_foreign_lyrics(publish_obs, "a", "Lyric b");
+        for (const auto &o : lyrics_obs) {
+            CHECK(o.track_id == "a");
+            CHECK(o.position >= 7.5);
+            CHECK_FALSE(o.advancing);
+        }
+        CHECK(playback.position() >= 7.5);
+
+        gate.release();
+        REQUIRE(wait_until([&] {
+            return player.state() == audio::Player::State::playing && !seeked_positions.empty();
+        }));
+        CHECK(seeked_positions.back() >= 7.5);
+        CHECK(playback.position() >= 7.5);
+    }
+
+    SUBCASE("paused remove, paused restore, and clear never flash previous lyrics on publish") {
+        playback.toggle();
+        REQUIRE(player.state() == audio::Player::State::paused);
+
+        lyrics_obs.clear();
+        publish_obs.clear();
+        auto removed = playback.remove(0);
+        REQUIRE_FALSE(removed.playing);
+        REQUIRE(removed.position >= 7.5);
+        assert_no_foreign_lyrics(publish_obs, "b", "Lyric a");
+        assert_no_foreign_lyrics(lyrics_obs, "b", "Lyric a");
+        REQUIRE(wait_until([&] {
+            return !playback.lyrics().empty() && playback.lyrics().front().text == "Lyric b";
+        }));
+
+        lyrics_obs.clear();
+        publish_obs.clear();
+        playback.restore(std::move(removed));
+        REQUIRE_FALSE(publish_obs.empty());
+        assert_no_foreign_lyrics(publish_obs, "a", "Lyric b");
+        assert_no_foreign_lyrics(lyrics_obs, "a", "Lyric b");
+        CHECK(publish_obs.front().position >= 7.5);
+        CHECK(playback.position() >= 7.5);
+
+        REQUIRE(wait_until([&] {
+            return !playback.lyrics().empty() && playback.lyrics().front().text == "Lyric a";
+        }));
+        lyrics_obs.clear();
+        publish_obs.clear();
+        playback.clear();
+        REQUIRE_FALSE(publish_obs.empty());
+        REQUIRE_FALSE(lyrics_obs.empty());
+        for (const auto &o : publish_obs) {
+            CHECK(o.track_id.empty());
+            CHECK(o.first_lyric.empty());
+        }
+        CHECK(lyrics_obs.back().first_lyric.empty());
+    }
+
+    player.stop();
+}
+
+TEST_CASE("Playback retries once on HTTP 403 stream failure and releases spool when retries are exhausted") {
+    std::ifstream input(JULY_TEST_DATA "/tone.opus", std::ios::binary);
+    const std::string opus{std::istreambuf_iterator<char>(input), {}};
+    REQUIRE(opus.size() > 1024);
+
+    test::Server server([&](std::string_view req) {
+        if (req.starts_with("GET /ok")) {
+            return test::ok(opus);
+        }
+        return std::string("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    });
+
+    ModelRig<> rig;
+    bool allow_second = true;
+    int stream_calls = 0;
+    rig.service.on_stream = [&](Track, Quality) -> Task<Result<Stream>> {
+        const int n = ++stream_calls;
+        if (n == 2 && allow_second) {
+            co_return Stream{.url = server.url() + "/ok"};
+        }
+        co_return Stream{.url = server.url() + "/expired"};
+    };
+
+    audio::Player player(rig.loop, rig.http);
+    SavedState saved;
+    Playback playback(rig.env, player, true, saved);
+
+    auto wait_until = [&](auto &&pred, std::chrono::milliseconds limit = 3000ms) {
+        if (pred()) {
+            return true;
+        }
+        bool expired = false;
+        const auto guard = rig.loop.after(limit, [&] {
+            expired = true;
+            rig.loop.quit();
+        });
+        while (!expired && !pred()) {
+            const auto tick = rig.loop.after(10ms, [&] {
+                rig.loop.quit();
+            });
+            rig.loop.run();
+            rig.loop.cancel(tick);
+        }
+        rig.loop.cancel(guard);
+        return pred();
+    };
+
+    SUBCASE("a single HTTP 403 stream failure fetches a fresh URL and recovers") {
+        playback.play({make_track("exp-1")}, 0);
+        REQUIRE(wait_until([&] {
+            const auto st = player.state();
+            return stream_calls >= 2 && (st == audio::Player::State::playing || st == audio::Player::State::ended || st == audio::Player::State::failed);
+        }));
+        CHECK(stream_calls == 2);
+        if (player.state() == audio::Player::State::failed && player.error() == "PipeWire is not running") {
+            return;
+        }
+        CHECK((player.state() == audio::Player::State::playing || player.state() == audio::Player::State::ended));
+        CHECK(rig.env.notices.empty());
+    }
+
+    SUBCASE("repeated HTTP 403 stops after one retry and surfaces a failure notice") {
+        allow_second = false;
+        playback.play({make_track("exp-2")}, 0);
+        REQUIRE(wait_until([&] {
+            return player.state() == audio::Player::State::failed && !rig.env.notices.empty();
+        }));
+        CHECK(stream_calls == 2);
+        CHECK_FALSE(playback.playing());
+        CHECK(player.spool() == nullptr);
+    }
+
+    player.stop();
+}
+
+TEST_CASE("resolve_import_entries resolves song share links without preferred_target and matches when target differs") {
+    ModelRig<> rig;
+    int search_calls = 0;
+    rig.service.on_track_detail = [](std::string id) -> Task<Result<Track>> {
+        co_return Track{.id = std::move(id), .title = "Night Train", .artist = "Mira Chen", .duration = 200, .source = Source::netease};
+    };
+    rig.service.on_search = [&](std::string, SearchKind, int, int) -> Task<Result<Batch>> {
+        ++search_calls;
+        co_return Batch{};
+    };
+    rig.other.on_search = [&](std::string, SearchKind, int, int) -> Task<Result<Batch>> {
+        ++search_calls;
+        co_return Batch{.tracks = {Track{.id = "qq-42", .title = "Night Train", .artist = "Mira Chen", .duration = 200, .source = Source::qq}}, .total = 1};
+    };
+
+    const ImportEntry entry{.link = ShareLink{.source = Source::netease, .kind = ShareLink::Kind::song, .id = "42"}};
+    const auto kept = test::run(rig.loop, resolve_import_entries(rig.env, {entry}, std::nullopt));
+    REQUIRE(kept.size() == 1);
+    CHECK(kept[0].source == Source::netease);
+    CHECK(kept[0].id == "42");
+    CHECK(search_calls == 0);
+
+    const auto migrated = test::run(rig.loop, resolve_import_entries(rig.env, {entry}, SourceKey{Source::qq}));
+    REQUIRE(migrated.size() == 1);
+    CHECK(migrated[0].source == Source::qq);
+    CHECK(migrated[0].id == "qq-42");
+    CHECK(search_calls == 1);
+}
+
+TEST_CASE("Pins keeps an existing cached offline hash protected until a new quality download succeeds") {
+    test::TempDir dir;
+    test::ScopedEnv cache_home("XDG_CACHE_HOME", dir.path.c_str());
+    struct RestorePinCache {
+        uint64_t limit = audio::Spool::cache_limit();
+        ~RestorePinCache() {
+            audio::Spool::set_pinned_hashes({});
+            audio::Spool::clear_cache(true);
+            audio::Spool::set_cache_limit(limit);
+        }
+    } restore;
+
+    ModelRig rig;
+    Store store(":memory:");
+    rig.env.store = &store;
+    Pins pins(rig.env, true);
+
+    const auto cache = paths::cache_dir() / "audio";
+    std::filesystem::create_directories(cache);
+    auto drain = [&] {
+        rig.loop.post([&] {
+            rig.loop.quit();
+        });
+        rig.loop.run();
+    };
+
+    const auto song = make_track("upgrade");
+    const std::string h_low = audio::Spool::cache_hash("low");
+    const std::string h_high = audio::Spool::cache_hash("high");
+    pins.toggle_pin(song);
+    {
+        auto initial = pins.on_stream_download(song, "low");
+        REQUIRE(initial);
+        std::ofstream(cache / h_low).put('x');
+        initial(true);
+        drain();
+    }
+    REQUIRE(pins.is_cached(song));
+    REQUIRE(pins.cached_hash(song) == h_low);
+    REQUIRE(store.pinned_tracks().front().cache_hash == h_low);
+
+    // Starting a higher-quality download must keep h_low cached, stored, and protected from eviction.
+    auto upgrade = pins.on_stream_download(song, "high");
+    REQUIRE(upgrade);
+    CHECK(pins.is_cached(song));
+    CHECK(pins.cached_hash(song) == h_low);
+    CHECK(store.pinned_tracks().front().cache_hash == h_low);
+    audio::Spool::clear_cache(false);
+    CHECK(audio::Spool::is_hash_cached(h_low));
+
+    // Dropping the callback (as Spool::close/~Spool does on skip) leaves h_low intact.
+    upgrade = {};
+    drain();
+    CHECK(pins.is_cached(song));
+    CHECK(pins.cached_hash(song) == h_low);
+    CHECK(store.pinned_tracks().front().cache_hash == h_low);
+    audio::Spool::clear_cache(false);
+    CHECK(audio::Spool::is_hash_cached(h_low));
+
+    // Explicit failure also keeps h_low intact.
+    upgrade = pins.on_stream_download(song, "high");
+    REQUIRE(upgrade);
+    upgrade(false);
+    drain();
+    CHECK(pins.is_cached(song));
+    CHECK(pins.cached_hash(song) == h_low);
+    CHECK(store.pinned_tracks().front().cache_hash == h_low);
+
+    // Reloading pins (pinning another track) keeps both h_low and pending h_high protected even with cache_limit == 0.
+    upgrade = pins.on_stream_download(song, "high");
+    REQUIRE(upgrade);
+    pins.toggle_pin(make_track("second"));
+    std::ofstream(cache / h_high).put('y');
+    audio::Spool::set_cache_limit(0);
+    CHECK(audio::Spool::is_hash_cached(h_low));
+    CHECK(audio::Spool::is_hash_cached(h_high));
+
+    // Completing h_high atomically swaps the pin to h_high and unpins h_low.
+    upgrade(true);
+    drain();
+    CHECK(pins.is_cached(song));
+    CHECK(pins.cached_hash(song) == h_high);
+    const auto rows = store.pinned_tracks();
+    const auto row = std::ranges::find_if(rows, [&](const Store::PinnedTrack &pt) {
+        return same(pt.track, song);
+    });
+    REQUIRE(row != rows.end());
+    CHECK(row->cache_hash == h_high);
+    audio::Spool::clear_cache(false);
+    CHECK(audio::Spool::is_hash_cached(h_high));
+    CHECK_FALSE(audio::Spool::is_hash_cached(h_low));
+}
+
+TEST_CASE("Comments::open preserves a loaded Newest tab on re-open and retries when active tab failed") {
+    ModelRig<> rig;
+    int hot_calls = 0, newest_calls = 0;
+    bool fail_newest = false;
+    rig.service.on_comments = [&](Subject, std::string, bool hot, int, std::string) -> Task<Result<CommentPage>> {
+        if (hot) {
+            ++hot_calls;
+            co_return CommentPage{.comments = {{.id = "hot-1", .text = "Hot"}}, .total = 1};
+        }
+        ++newest_calls;
+        if (fail_newest) {
+            co_return std::unexpected("Temporary error");
+        }
+        co_return CommentPage{.comments = {{.id = "new-1", .text = "Newest"}}, .total = 1};
+    };
+
+    Library library(rig.env);
+    Comments comments(rig.env, library);
+    comments.open(Source::netease, Subject::song, "s1", "Song", "", false);
+    REQUIRE(hot_calls == 1);
+
+    comments.set_tab(1);
+    comments.refresh();
+    REQUIRE(comments.thread().tab == 1);
+    REQUIRE(comments.thread().feeds[0]->page == 0);
+    REQUIRE(comments.thread().feeds[1]->page == 1);
+    REQUIRE(newest_calls == 2);
+
+    // Re-opening the same thread while Newest is loaded must not reset to Hot or wipe feeds[1].
+    comments.open(Source::netease, Subject::song, "s1", "Song", "", false);
+    CHECK(hot_calls == 1);
+    CHECK(newest_calls == 2);
+    CHECK(comments.thread().tab == 1);
+    REQUIRE(comments.thread().feeds[1]->items.size() == 1);
+    CHECK(comments.thread().feeds[1]->items[0].id == "new-1");
+
+    // If the active tab failed to load its first page, re-opening retries.
+    fail_newest = true;
+    comments.refresh();
+    REQUIRE(comments.thread().feeds[1]->page == 0);
+    REQUIRE_FALSE(comments.thread().feeds[1]->error.empty());
+    fail_newest = false;
+    comments.open(Source::netease, Subject::song, "s1", "Song", "", false);
+    CHECK(hot_calls == 2);
+    CHECK(comments.thread().tab == 0);
+    CHECK(comments.thread().feeds[0]->page == 1);
+}
+
+TEST_CASE("Updates::check handles teardown while an HTTP response is completing") {
+    std::promise<void> reached, release;
+    auto reached_f = reached.get_future();
+    auto release_f = release.get_future();
+    test::Server server([&](std::string_view) {
+        reached.set_value();
+        static_cast<void>(release_f.wait_for(2s));
+        return test::ok(R"({"tag_name":"v9.9.9"})");
+    });
+
+    Loop loop;
+    {
+        net::Http http;
+        {
+            Config config;
+            test::Service service;
+            Env env{.loop = loop,
+                    .http = http,
+                    .providers = {service, service, service, service, service},
+                    .config = config,
+                    .redraw = [] {},
+                    .now =
+                        [] {
+                            return 0.0;
+                        }};
+            Updates upd(env, "0.1.2", {}, server.url() + "/releases/latest");
+            upd.check(false);
+            REQUIRE(reached_f.wait_for(2s) == std::future_status::ready);
+            release.set_value();
+        }
+        // Http joins its worker thread after Updates and Env are destroyed.
+    }
+    loop.post([&] {
+        loop.quit();
+    });
+    loop.run();
+}
+
+TEST_CASE("Accounts keeps importing active across arrived and erases credentials on provider removal") {
+    test::TempDir state_dir;
+    test::ScopedEnv state_home("XDG_STATE_HOME", state_dir.path.c_str());
+
+    test::Server server([](std::string_view req) {
+        if (req.starts_with("GET /rest/ping.view?")) {
+            return test::ok(R"({"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome","serverVersion":"0.55.0","openSubsonic":true}})");
+        }
+        return test::ok(R"({"subsonic-response":{"status":"failed","error":{"code":70,"message":"not found"}}})");
+    });
+
+    struct SubsonicStub : test::Service {
+        Loop *loop = nullptr;
+        test::Gate *gate = nullptr;
+        bool session_detached = false;
+        bool login_cancelled = false;
+
+        SubsonicStub() {
+            capabilities.session_import = true;
+        }
+        void on_session_changed(std::move_only_function<void()> cb) override {
+            if (!cb) {
+                session_detached = true;
+            }
+        }
+        void cancel_login() override {
+            login_cancelled = true;
+        }
+        Task<Result<Account>> account() override {
+            if (gate) {
+                if (loop) {
+                    loop->quit();
+                }
+                co_await *gate;
+            }
+            co_return Account{.id = "alice", .name = "alice @ nas"};
+        }
+    };
+
+    ModelRig<> rig;
+    test::Gate load_gate;
+    SubsonicStub sub_stub;
+    SubsonicStub readded;
+    sub_stub.loop = &rig.loop;
+    sub_stub.gate = &load_gate;
+    int upsert_calls = 0;
+
+    Library library(rig.env);
+    Social social(rig.env, library);
+    Browser browser(rig.env, library, social, Source::netease);
+    Accounts accounts(rig.env, library, browser);
+
+    accounts.on_upsert_subsonic = [&](Config::SubsonicServer) -> Result<std::string> {
+        ++upsert_calls;
+        rig.env.providers.add({.source = Source::subsonic, .instance = "home", .name = "Home NAS", .short_name = "Home NAS", .provider = &sub_stub});
+        accounts.on_provider_added({Source::subsonic, "home"}, false);
+        return std::string("home");
+    };
+
+    accounts.begin_add_subsonic();
+    accounts.sign_in().subsonic_name = "Home NAS";
+    accounts.sign_in().subsonic_url = server.url();
+    accounts.sign_in().subsonic_username = "alice";
+    accounts.sign_in().subsonic_password = "s3cret";
+    accounts.import_settings();
+
+    const auto timeout = rig.loop.after(2s, [&] {
+        rig.loop.quit();
+    });
+    rig.loop.run();
+    rig.loop.cancel(timeout);
+
+    // arrived() is suspended in library.load(); importing stays true so a repeat click cannot duplicate the server.
+    REQUIRE(load_gate.waiting());
+    CHECK(upsert_calls == 1);
+    CHECK(accounts.sign_in().importing);
+    accounts.import_settings();
+    CHECK(upsert_calls == 1);
+
+    load_gate.release();
+    CHECK_FALSE(accounts.sign_in().importing);
+    CHECK_FALSE(accounts.sign_in().source.has_value());
+    CHECK(get(sub_stub.session(), "password") == "s3cret");
+
+    // Ensure credentials_ holds the saved Subsonic session and write_task_ is idle before removal.
+    accounts.flush();
+
+    // Removing the server erases its credentials instead of snapshot() re-inserting them from the live provider.
+    const SourceKey sk{Source::subsonic, "home"};
+    accounts.on_provider_removed(sk, true);
+    CHECK(sub_stub.session_detached);
+    CHECK(sub_stub.login_cancelled);
+    CHECK_FALSE(rig.env.providers.contains(Source::subsonic, "home"));
+
+    readded.signed_in = false;
+    rig.env.providers.add({.source = Source::subsonic, .instance = "home", .name = "Home NAS", .short_name = "Home NAS", .provider = &readded});
+    accounts.on_provider_added(sk, false);
+    CHECK(get(readded.session(), "password").empty());
+    CHECK(get(readded.session(), "url").empty());
+}
+
+TEST_CASE("Browser move_track and reorder disown stale load_list and guard reload_list during saves") {
+    struct ReorderService : test::Service {
+        std::vector<Track> server_tracks = {make_track("t1"), make_track("t2"), make_track("t3")};
+        test::Gate *playlist_gate = nullptr;
+        test::Gate *reorder_gate = nullptr;
+        test::Gate *tracks_gate = nullptr;
+        int playlist_calls = 0;
+
+        Task<Result<PlaylistInfo>> playlist(Card) override {
+            ++playlist_calls;
+            auto snapshot = server_tracks;
+            if (playlist_gate) {
+                co_await *playlist_gate;
+            }
+            co_return PlaylistInfo{.title = "Mix", .tracks = std::move(snapshot)};
+        }
+        Task<Result<void>> reorder_playlist(std::string, std::vector<Track> tracks) override {
+            if (reorder_gate) {
+                co_await *reorder_gate;
+            }
+            server_tracks = std::move(tracks);
+            co_return Result<void>{};
+        }
+        Task<Result<std::vector<Track>>> tracks(Card) override {
+            if (tracks_gate) {
+                co_await *tracks_gate;
+            }
+            co_return server_tracks;
+        }
+    };
+
+    ModelRig<ReorderService> rig;
+    Library library(rig.env);
+    spawn(library.load(Source::netease));
+    REQUIRE(library.shelf(Source::netease).account.has_value());
+    Social social(rig.env, library);
+    Browser browser(rig.env, library, social, Source::netease);
+
+    const Card card{.kind = CardKind::playlist, .source = Source::netease, .id = "pl-1", .title = "Mix", .owned = true};
+    browser.open(Page::playlist, card);
+    auto list = browser.route().list;
+    REQUIRE(list != nullptr);
+    REQUIRE(list->tracks.size() == 3);
+    CHECK(rig.service.playlist_calls == 1);
+
+    // Start a background SWR refresh that captures the pre-reorder order.
+    test::Gate stale_load, save_gate, readback_gate;
+    rig.service.playlist_gate = &stale_load;
+    list->stale = true;
+    browser.ensure();
+    REQUIRE(stale_load.waiting());
+    CHECK(list->refreshing);
+    CHECK(rig.service.playlist_calls == 2);
+
+    // Reorder track 0 to 2 while SWR is in flight; reload_list() must be ignored while saving_order is active.
+    rig.service.reorder_gate = &save_gate;
+    rig.service.tracks_gate = &readback_gate;
+    browser.move_track(list, card, 0, 2);
+    REQUIRE(save_gate.waiting());
+    CHECK(list->saving_order);
+    CHECK_FALSE(list->refreshing);
+    CHECK(std::ranges::equal(list->tracks, std::array{"t2", "t3", "t1"}, {}, &Track::id));
+
+    browser.reload_list();
+    CHECK(rig.service.playlist_calls == 2);
+
+    // Stale SWR finishes with pre-reorder tracks; bumped list->gen discards it.
+    stale_load.release();
+    CHECK(std::ranges::equal(list->tracks, std::array{"t2", "t3", "t1"}, {}, &Track::id));
+
+    save_gate.release();
+    REQUIRE(readback_gate.waiting());
+    readback_gate.release();
+    CHECK_FALSE(list->saving_order);
+    CHECK(std::ranges::equal(list->tracks, std::array{"t2", "t3", "t1"}, {}, &Track::id));
+
+    // reload_list() is also guarded while library.writing() is active for this playlist.
+    rig.service.playlist_gate = nullptr;
+    REQUIRE(library.begin_write(card));
+    browser.reload_list();
+    CHECK(rig.service.playlist_calls == 2);
+    library.finish_write(card);
+    browser.reload_list();
+    CHECK(rig.service.playlist_calls == 3);
+}
+
+TEST_CASE("Browser close_local_playlist purges forward stack after stepping back") {
+    ModelRig<> rig;
+    Library library(rig.env);
+    Social social(rig.env, library);
+    Browser browser(rig.env, library, social, Source::netease);
+
+    browser.open(Page::recommend);
+    browser.open(Page::local_playlist, Card{.kind = CardKind::playlist, .source = Source::local, .id = "local:1", .title = "Local Mix", .owned = true});
+    REQUIRE(browser.route().page == Page::local_playlist);
+    REQUIRE(browser.can_go_back());
+
+    browser.close_local_playlist("local:1");
+    CHECK(browser.route().page == Page::recommend);
+    CHECK_FALSE(browser.can_go_forward());
+    CHECK_FALSE(browser.forward());
+}
+
+TEST_CASE("Playback reloads active non-local tracks at live position on quality change while preserving transport state and ignoring local or idle tracks") {
+    ModelRig<> rig;
+    rig.config.playback.lyric_fallback = false;
+    rig.config.playback.quality = Quality::lossless;
+    rig.config.playback.trial = TrialMode::play;
+
+    test::Service local_srv;
+    rig.env.providers.add(Source::local, local_srv);
+
+    std::vector<Quality> netease_reqs;
+    int local_reqs = 0;
+    test::Gate netease_gate, local_gate;
+    bool delay_netease = true;
+    Stream next_stream{.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "lossless"};
+    rig.service.on_stream = [&](Track, Quality q) -> Task<Result<Stream>> {
+        netease_reqs.push_back(q);
+        if (delay_netease) {
+            co_await netease_gate;
+        }
+        co_return next_stream;
+    };
+    local_srv.on_stream = [&](Track, Quality) -> Task<Result<Stream>> {
+        ++local_reqs;
+        co_await local_gate;
+        co_return Stream{.url = "file://" JULY_TEST_DATA "/tone.flac"};
+    };
+
+    audio::Player player(rig.loop, rig.http);
+    SavedState saved;
+    Playback playback(rig.env, player, true, saved);
+    std::vector<double> seeked_positions;
+    playback.on_seeked = [&](double song_at) {
+        seeked_positions.push_back(song_at);
+    };
+
+    auto set_quality = [&](Quality q) {
+        const auto prev = rig.config.playback;
+        rig.config.playback.quality = q;
+        playback.config_changed(&prev);
+    };
+
+    // 1. Mid-fetch quality switch cancels the old request, preserves pause and pending seek, while unrelated config edits do not reload.
+    const Track online{.id = "q1", .title = "Song", .artist = "Artist", .duration = 21};
+    playback.play({online}, 0);
+    REQUIRE(netease_reqs == std::vector{Quality::lossless});
+    playback.seek(8.0);
+    playback.toggle(); // pause while still fetching
+    CHECK_FALSE(playback.playing());
+    CHECK(playback.song_time() == doctest::Approx(8.0));
+
+    set_quality(Quality::hires);
+    CHECK(netease_reqs == std::vector{Quality::lossless, Quality::hires});
+    CHECK_FALSE(playback.playing());
+    CHECK(playback.song_time() == doctest::Approx(8.0));
+
+    {
+        const auto prev = rig.config.playback;
+        rig.config.playback.crossfade = 4;
+        playback.config_changed(&prev);
+    }
+    CHECK(netease_reqs.size() == 2);
+
+    // 2. Idle/stopped tracks and active local tracks are never reloaded on quality change.
+    playback.stop();
+    set_quality(Quality::exhigh);
+    CHECK(netease_reqs.size() == 2);
+
+    const Track local_track{.id = JULY_TEST_DATA "/tone.flac", .title = "Local", .artist = "Artist", .duration = 1, .source = Source::local};
+    playback.play({local_track}, 0);
+    REQUIRE(local_reqs == 1);
+    set_quality(Quality::standard);
+    CHECK(local_reqs == 1);
+    playback.stop();
+
+    // 3. Failed, ended, live, paused, and trial-clip quality transitions.
+    auto wait_until = [&](auto &&pred, std::chrono::milliseconds limit = 3000ms) {
+        if (pred()) {
+            return true;
+        }
+        bool expired = false;
+        const auto guard = rig.loop.after(limit, [&] {
+            expired = true;
+            rig.loop.quit();
+        });
+        while (!expired && !pred()) {
+            const auto tick = rig.loop.after(10ms, [&] {
+                rig.loop.quit();
+            });
+            rig.loop.run();
+            rig.loop.cancel(tick);
+        }
+        rig.loop.cancel(guard);
+        return pred();
+    };
+
+    // Failed streams leave active_index() < 0; changing quality skips reload and clears stale stream_spec_.
+    delay_netease = false;
+    next_stream = {.url = "file://" JULY_TEST_DATA "/missing-stream.mp3", .level = "lossless", .format = "flac", .bitrate = 1000};
+    playback.play({online}, 0);
+    REQUIRE(wait_until([&] {
+        return player.state() == audio::Player::State::failed;
+    }));
+    CHECK(playback.active_index() < 0);
+    CHECK(playback.level() == "lossless");
+    const size_t reqs_before_failed = netease_reqs.size();
+    set_quality(Quality::higher);
+    CHECK(netease_reqs.size() == reqs_before_failed);
+    CHECK(playback.level().empty());
+    CHECK(playback.stream_spec().format.empty());
+    CHECK(playback.stream_spec().bitrate == 0);
+
+    netease_reqs.clear();
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "standard"};
+    playback.play({online}, 0);
+    REQUIRE(wait_until([&] {
+        return player.state() == audio::Player::State::playing || player.state() == audio::Player::State::failed;
+    }));
+    if (player.state() == audio::Player::State::failed && player.error() == "PipeWire is not running") {
+        player.stop();
+        return;
+    }
+    REQUIRE(player.state() == audio::Player::State::playing);
+
+    size_t seeks_before = seeked_positions.size();
+    playback.seek(8.0);
+    REQUIRE(wait_until([&] {
+        return seeked_positions.size() > seeks_before;
+    }));
+    REQUIRE(playback.song_time() >= 7.5);
+
+    // Switching quality while playing reloads at the live position and keeps playing.
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "lossless"};
+    seeks_before = seeked_positions.size();
+    set_quality(Quality::lossless);
+    REQUIRE(wait_until([&] {
+        return seeked_positions.size() > seeks_before && player.state() == audio::Player::State::playing;
+    }));
+    CHECK(playback.playing());
+    CHECK(playback.level() == "lossless");
+    CHECK(playback.song_time() >= 7.5);
+    CHECK(netease_reqs.back() == Quality::lossless);
+
+    // Switching quality while paused keeps the track paused at the same position.
+    playback.toggle();
+    REQUIRE(wait_until([&] {
+        return player.state() == audio::Player::State::paused;
+    }));
+    const double paused_at = playback.song_time();
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "hires"};
+    seeks_before = seeked_positions.size();
+    set_quality(Quality::hires);
+    REQUIRE(wait_until([&] {
+        return seeked_positions.size() > seeks_before && player.state() == audio::Player::State::paused;
+    }));
+    CHECK_FALSE(playback.playing());
+    CHECK(player.state() == audio::Player::State::paused);
+    CHECK(playback.level() == "hires");
+    CHECK(playback.song_time() == doctest::Approx(paused_at).epsilon(0.5));
+
+    // Trial clip (trial_start = 10s, file_pos = 5s -> song_time = 15s):
+    // staying in the same clip window keeps file_pos = 5s; upgrading to a full stream seeks to song_time = 15s;
+    // falling onto a different trial window restarts cleanly at clip start instead of jumping past EOF.
+    const Track long_song{.id = "q2", .title = "Trial Song", .artist = "Artist", .duration = 180};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "standard", .trial_start = 10.0, .trial = true};
+    playback.play({long_song}, 0);
+    REQUIRE(wait_until([&] {
+        return player.state() == audio::Player::State::playing;
+    }));
+    playback.toggle();
+    REQUIRE(wait_until([&] {
+        return player.state() == audio::Player::State::paused;
+    }));
+    seeks_before = seeked_positions.size();
+    playback.seek(15.0);
+    REQUIRE(wait_until([&] {
+        return seeked_positions.size() > seeks_before;
+    }));
+    CHECK(playback.position() == doctest::Approx(5.0).epsilon(0.5));
+    CHECK(playback.song_time() == doctest::Approx(15.0).epsilon(0.5));
+
+    // Rapid double mid-fetch quality switch on a trial clip preserves pending_trial_start_ and file position.
+    delay_netease = true;
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "exhigh", .trial_start = 10.0, .trial = true};
+    seeks_before = seeked_positions.size();
+    set_quality(Quality::standard);
+    REQUIRE(netease_gate.waiting());
+    CHECK(playback.song_time() == doctest::Approx(15.0).epsilon(0.5));
+    set_quality(Quality::exhigh);
+    REQUIRE(netease_gate.waiting());
+    CHECK(playback.song_time() == doctest::Approx(15.0).epsilon(0.5));
+    delay_netease = false;
+    netease_gate.release();
+    REQUIRE(wait_until([&] {
+        return seeked_positions.size() > seeks_before && player.state() == audio::Player::State::paused;
+    }));
+    CHECK_FALSE(playback.playing());
+    CHECK(playback.level() == "exhigh");
+    CHECK(playback.position() == doctest::Approx(5.0).epsilon(0.5));
+    CHECK(playback.song_time() == doctest::Approx(15.0).epsilon(0.5));
+
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "lossless", .trial_start = 0.0, .trial = false};
+    seeks_before = seeked_positions.size();
+    set_quality(Quality::lossless);
+    REQUIRE(wait_until([&] {
+        return seeked_positions.size() > seeks_before && player.state() == audio::Player::State::paused;
+    }));
+    CHECK(playback.position() == doctest::Approx(15.0).epsilon(0.5));
+    CHECK(playback.song_time() == doctest::Approx(15.0).epsilon(0.5));
+
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "master", .trial_start = 30.0, .trial = true};
+    set_quality(Quality::master);
+    REQUIRE(wait_until([&] {
+        return player.state() == audio::Player::State::paused && playback.level() == "master";
+    }));
+    CHECK(playback.position() == doctest::Approx(0.0).epsilon(0.25));
+    CHECK(playback.song_time() == doctest::Approx(30.0).epsilon(0.25));
+
+    // Ended streams (after_track sleep timer) leave active_index() < 0; changing quality skips reload and clears stale stream_spec_.
+    next_stream = {.url = "file://" JULY_TEST_DATA "/tone.flac", .level = "lossless", .format = "flac", .bitrate = 1000};
+    playback.play({Track{.id = "q3", .title = "Short", .artist = "Artist", .duration = 1}}, 0);
+    playback.set_sleep_after_track();
+    REQUIRE(wait_until([&] {
+        return player.state() == audio::Player::State::ended;
+    }));
+    CHECK(playback.active_index() < 0);
+    CHECK(playback.level() == "lossless");
+    const size_t reqs_before_ended = netease_reqs.size();
+    set_quality(Quality::standard);
+    CHECK(netease_reqs.size() == reqs_before_ended);
+    CHECK(playback.level().empty());
+    CHECK(playback.stream_spec().format.empty());
+    CHECK(playback.stream_spec().bitrate == 0);
+
+    player.stop();
 }

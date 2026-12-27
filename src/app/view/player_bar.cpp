@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <numbers>
 
 #include "app/view/draw.hpp"
@@ -17,12 +18,30 @@ namespace july {
     namespace type = ui::type;
     namespace pace = ui::pace;
 
+    namespace {
+        struct QualityTier {
+            Quality value;
+            std::string_view name;
+            std::string_view spec;
+            std::string_view toml;
+        };
+        constexpr std::array<QualityTier, 6> quality_tiers{{
+            {Quality::standard, "Standard", "128 kbps", "\"standard\""},
+            {Quality::higher, "High", "192 kbps", "\"higher\""},
+            {Quality::exhigh, "Very high", "320 kbps", "\"exhigh\""},
+            {Quality::lossless, "Lossless", "FLAC 16-bit", "\"lossless\""},
+            {Quality::hires, "Hi-Res", "FLAC 24-bit", "\"hires\""},
+            {Quality::master, "Master", "24-bit / 192 kHz", "\"master\""},
+        }};
+    } // namespace
+
     PlayerBar::Layout PlayerBar::layout(Rect strip) {
         Layout l;
         l.card = {strip.x + margin, strip.y + margin, strip.w - 2 * margin, strip.h - 2 * margin};
         Rect r = l.card.inset(12, 0);
         // Both sides are equally wide, so the transport stands dead-centre in the window.
-        const float side = std::clamp(std::round(l.card.w * 0.27f), 184.f, 300.f);
+        const float max_side = std::max(0.f, std::floor((r.w - 120.f) * 0.5f));
+        const float side = std::min(max_side, std::clamp(std::round(l.card.w * 0.29f), 216.f, 340.f));
         l.left = ui::cut_left(r, side);
         l.tools = ui::cut_right(r, side);
         l.centre = r;
@@ -31,7 +50,7 @@ namespace july {
         return l;
     }
 
-    void PlayerBar::draw(ui::Ui &ui, Rect strip, float stage, float chrome) {
+    void PlayerBar::draw(ui::Ui &ui, Rect strip, float stage, float stage_wide, float chrome) {
         auto &p = ui.painter();
         const auto &t = ui.theme();
         const Layout l = layout(strip);
@@ -49,7 +68,7 @@ namespace july {
         const Rect centre = ui::center(l.centre, std::min(std::max(120.f, l.centre.w - 16.f), 600.f), l.centre.h);
         transport(ui, shell_.stage.transport_rect({centre.x, l.card.y + 8, centre.w, 36}, stage));
         string(ui, {centre.x, l.card.y + 46, centre.w, 20}, l.card.y - 6, stage);
-        if (!shell_.compact() && l.card.w >= 1200.f) {
+        if (stage < 0.7f || stage_wide >= 0.72f) {
             tools(ui, l.tools, stage);
         }
     }
@@ -64,8 +83,8 @@ namespace july {
         constexpr float row = 34.f, gap = 8.f;
         string(ui, {body.x, body.y, body.w, 22.f}, body.y - 6, 1.f);
         transport(ui, {body.x, body.y + row, body.w, 36.f});
-        const float tools_w = std::min(body.w, 220.f);
-        tools(ui, {body.x + (body.w - tools_w) * 0.5f - 10.f, body.y + row * 2 + gap, tools_w, 34.f}, 1.f, true);
+        const float tools_w = std::min(body.w, 280.f);
+        tools(ui, {body.x + (body.w - tools_w) * 0.5f, body.y + row * 2 + gap, tools_w, 34.f}, 1.f, true);
     }
 
     void PlayerBar::open_sleep_menu(ui::Ui &ui, Rect anchor) {
@@ -98,6 +117,31 @@ namespace july {
                             true});
         }
         ui.open_menu(anchor.x, anchor.y - 6, std::move(menu));
+    }
+
+    std::string_view PlayerBar::quality_label() const {
+        if (!playback_.level().empty()) {
+            return quality_name(playback_.level());
+        }
+        const auto idx = std::min(static_cast<size_t>(env_.config.playback.quality), quality_tiers.size() - 1);
+        return july::tr(quality_tiers[idx].name);
+    }
+
+    void PlayerBar::open_quality_menu(ui::Ui &ui, float x, float y) {
+        const Quality current = env_.config.playback.quality;
+        std::vector<ui::MenuItem> menu;
+        menu.reserve(quality_tiers.size());
+        for (const auto &tier : quality_tiers) {
+            menu.push_back({.label = std::format("{} ({})", july::tr(tier.name), tier.spec),
+                            .action =
+                                [this, tier] {
+                                    if (env_.config.playback.quality != tier.value) {
+                                        shell_.set_setting("playback", "quality", tier.toml);
+                                    }
+                                },
+                            .checked = current == tier.value});
+        }
+        ui.open_menu(x, y, std::move(menu));
     }
 
     void PlayerBar::stage_left(ui::Ui &ui, Rect r, float stage) {
@@ -496,7 +540,8 @@ namespace july {
             chorus_buf = small_trf<32>("Chorus {}", std::string_view(raw_time));
         }
         const std::string_view time_label = in_chorus ? std::string_view(chorus_buf) : std::string_view(raw_time);
-        const LyricLine *line = playback_.line_at(*playback_.current(), at);
+        const Track *cur = playback_.current();
+        const LyricLine *line = cur ? playback_.line_at(*cur, at) : nullptr;
         const std::string_view words = line ? std::string_view(line->text) : std::string_view{};
         const auto time_style = t.style(type::caption, in_chorus ? t.accent : t.text_dim, (in_chorus ? text::medium : 0) | text::tabular_nums);
         const auto words_style = t.style(type::label, t.text, text::medium);
@@ -556,13 +601,41 @@ namespace july {
         const Track *track = playback_.current();
         const bool compact = shell_.compact() || compact_override;
 
-        // Group 1: Volume (a narrow window keeps only its icon, and the wheel turns it over either).
-        const float slider_w = ui.spring(ui.id("volume-w"), compact ? 0.f : 72.f, pace::glide);
-        const float vol_k = std::clamp(slider_w / 72.f, 0.f, 1.f);
+        const float keep = 1 - shell_.stage.immersive();
+        const float stage_shown = smooth01((stage - 0.7f) / 0.3f);
+        const bool has_t = playback_.has_translation(), has_r = playback_.has_romanization();
+        const float aux_target = track && (has_t || has_r) ? stage_shown : 0.f;
+        const float aux_present = ui.spring(ui.id("stage-aux-present"), aux_target, 220);
+        const bool has_comments = track != nullptr && provider(*track).capabilities.comments[0];
+        const float comment_target = stage_shown > 0.f && has_comments ? stage_shown : 0.f;
+        const float comment_present = ui.spring(ui.id("stage-comment-present"), comment_target, 220);
+        const auto smode = playback_.sleep_mode();
+        const bool sleep_active = smode != Playback::SleepMode::off;
+        const bool sleep_here = sleep_active && stage < 0.7f;
+        const float sleep_target = sleep_here ? 1.f : 0.f;
+        const float sleep_present = ui.spring(ui.id("sleep-present"), sleep_target, 240);
+        const bool has_quality = track != nullptr && track->source != Source::local;
+
+        // Group 1: Volume (compresses or folds to icon-only before any tool or quality control drops out).
+        constexpr float min_slider_w = 36.f;
+        const float target_slots = (3.f + (track ? comment_target : 0.f) + sleep_target) * keep + aux_target;
+        const float expanded_tools_w = 46.f + target_slots * 34.f + (has_quality && keep > 0.5f ? 32.f : 0.f);
+        const float slider_room = r.w - expanded_tools_w;
+        const float target_slider_w = compact || slider_room < min_slider_w ? 0.f : std::min(72.f, std::floor(slider_room));
+        const float slider_w = ui.spring(ui.id("volume-w"), target_slider_w, pace::glide);
+        const float vol_k = std::clamp(slider_w / min_slider_w, 0.f, 1.f);
         const float btn = std::lerp(28.f, 32.f, vol_k);
         const float step = compact_override ? 40.f : std::lerp(30.f, 34.f, vol_k);
         const float group_gap = compact_override ? 14.f : std::lerp(8.f, 12.f, vol_k);
-        const Rect slider{r.right() - slider_w, cy - 10, slider_w, 20};
+        float tools_right = r.right();
+        if (compact_override) {
+            const float slots = step * (3.f * keep + comment_present * keep + aux_present + sleep_present * keep);
+            const float without_quality = 2.f * btn + group_gap + std::max(0.f, slots - step);
+            const float with_quality = without_quality + step;
+            const bool quality_fits = has_quality && keep > 0.5f && r.w >= with_quality;
+            tools_right = r.x + (r.w + (quality_fits ? with_quality : without_quality)) * 0.5f;
+        }
+        const Rect slider{tools_right - slider_w, cy - 10, slider_w, 20};
         float volume = playback_.volume();
         if (slider_w > 8) {
             Fade fade(p, vol_k);
@@ -582,10 +655,8 @@ namespace july {
             ui.redraw();
         }
 
-        const float keep = 1 - shell_.stage.immersive();
-        const float stage_shown = smooth01((stage - 0.7f) / 0.3f);
-        const bool has_t = playback_.has_translation(), has_r = playback_.has_romanization();
-        const float aux_present = ui.spring(ui.id("stage-aux-present"), track && (has_t || has_r) ? stage_shown : 0.f, 220);
+        // Group 2: Right-sliding panels (queue + stage comments), play mode, stage lyric translation, desktop lyrics,
+        // and the active page-mode sleep indicator. Immersive fullscreen keeps only translation beside volume.
         p.rect({std::round(speaker.x - group_gap * 0.5f), std::round(cy - 7), 1, 14}, t.line(0.75f * std::max(keep, std::clamp(aux_present, 0.f, 1.f))));
         float x = speaker.x - group_gap;
         // A tool that steps aside in immersive fullscreen: it fades out within the first half of the way, so the row
@@ -604,8 +675,6 @@ namespace july {
             }
         });
 
-        const bool has_comments = track != nullptr && provider(*track).capabilities.comments[0];
-        const float comment_present = ui.spring(ui.id("stage-comment-present"), stage_shown > 0.f && has_comments ? stage_shown : 0.f, 220);
         leaving(track ? comment_present : 0.f, [&](Rect at) {
             const bool on = shell_.comments_open(track->source, Subject::song, track->id, true);
             if (ui.icon_button(ui.id("comments"), at, "message-square", 16, on, july::tr("Comments"))) {
@@ -659,13 +728,9 @@ namespace july {
         });
         {
             // While on normal pages, an active sleep timer surfaces here (on the stage it sits in the left slot with its countdown).
-            const auto smode = playback_.sleep_mode();
-            const bool active = smode != Playback::SleepMode::off;
-            const bool show_here = active && stage < 0.7f;
-            const float present = ui.spring(ui.id("sleep-present"), show_here ? 1.f : 0.f, 240);
-            if (present > 0.01f) {
-                Fade appear(p, std::clamp(present, 0.f, 1.f));
-                ui::Enabled there(ui, show_here && present >= 0.5f, 1);
+            if (sleep_present > 0.01f) {
+                Fade appear(p, std::clamp(sleep_present, 0.f, 1.f));
+                ui::Enabled there(ui, sleep_here && sleep_present >= 0.5f, 1);
                 const Rect at{x - btn, cy - btn * 0.5f, btn, btn};
                 SmallText<64> tip_buf;
                 std::string_view tip;
@@ -683,8 +748,51 @@ namespace july {
                 } else {
                     tip = july::tr("Sleep timer");
                 }
-                if (ui.icon_button(ui.id("sleep-timer"), at, "clock", 16, active, tip)) {
+                if (ui.icon_button(ui.id("sleep-timer"), at, "clock", 16, sleep_active, tip)) {
                     open_sleep_menu(ui, at);
+                }
+            }
+            x -= step * std::clamp(sleep_present, 0.f, 1.f) * keep;
+        }
+        if (has_quality) {
+            const float avail = x - r.x;
+            const std::string_view label = quality_label();
+            const auto st = t.style(type::caption, t.text_dim, text::medium);
+            constexpr float pad_x = 8.f;
+            const float label_w = std::ceil(p.measure(label, st)) + pad_x * 2.f;
+            const bool show_text = stage < 0.7f && label_w <= avail;
+            const bool show_icon = !show_text && avail + 0.5f >= btn;
+            const float shown = (show_text || show_icon) ? smooth01((keep - 0.5f) / 0.5f) : 0.f;
+            if (shown > 0.01f) {
+                Fade appear(p, shown);
+                ui::Enabled there(ui, shown >= 0.5f, 1.f);
+                if (show_text) {
+                    const ui::Id qid = ui.id("audio-quality");
+                    const Rect hit{x - label_w, cy - btn * 0.5f, label_w, btn};
+                    const auto it = ui.interact(qid, hit);
+                    if (it.hovered) {
+                        ui.cursor = wl::Cursor::pointer;
+                        if (!it.held) {
+                            ui.tooltip(qid, hit, july::tr("Audio quality"));
+                        }
+                    }
+                    const auto [hot, down] = ui.feel(qid, it);
+                    const Rect box = hit.inset(down * 1.0f);
+                    if (hot > 0.005f) {
+                        p.rect(box, t.fill((1.25f + 0.65f * down) * hot), t.round(box.h));
+                    }
+                    auto lbl_st = st;
+                    lbl_st.color = t.text_dim.mix(t.text, hot);
+                    ui.label(box, label, lbl_st, Align::center);
+                    if (it.clicked) {
+                        open_quality_menu(ui, hit.x, hit.y - 6.f);
+                    }
+                } else {
+                    const Rect at{x - btn, cy - btn * 0.5f, btn, btn};
+                    const auto tip = small_format<64>("{}: {}", july::tr("Audio quality"), label);
+                    if (ui.icon_button(ui.id("audio-quality"), at, "audio-lines", 16, false, tip)) {
+                        open_quality_menu(ui, at.x, at.y - 6.f);
+                    }
                 }
             }
         }

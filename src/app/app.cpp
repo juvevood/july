@@ -128,9 +128,11 @@ namespace july {
             const std::string id = (*it)->instance();
             if (!wanted.contains(id)) {
                 const SourceKey sk{Source::subsonic, id};
+                (*it)->on_session_changed(nullptr);
+                (*it)->cancel_login();
+                shell_.env.providers.remove(Source::subsonic, id);
                 shell_.accounts.on_provider_removed(sk, erase_removed_creds);
                 shell_.library.reset(sk);
-                shell_.env.providers.remove(Source::subsonic, id);
                 shell_.browser.on_source_removed(sk);
                 retired_subsonic_.push_back(std::move(*it));
                 it = subsonic_providers_.erase(it);
@@ -705,6 +707,10 @@ namespace july {
 
     void App::apply_config() {
         set_language(config_.config.interface.language);
+        const float scroll_speed = static_cast<float>(clamp_scroll_speed(config_.config.interface.scroll_speed));
+        main_.ui.set_scroll_speed(scroll_speed);
+        overlay_.ui.set_scroll_speed(scroll_speed);
+        tray_surface_.ui.set_scroll_speed(scroll_speed);
         std::string errors;
         ui::Theme next = ui::Theme::from(config_.config, errors, shell_.theme_env);
         if (!theme_ready_) {

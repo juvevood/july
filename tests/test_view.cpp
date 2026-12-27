@@ -1,9 +1,11 @@
 #include <doctest/doctest.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 
 #include "app/view/tray_menu.hpp"
 #include "async.hpp"
@@ -2918,7 +2920,7 @@ TEST_CASE("tray popup anchors cleanly around screen edges, controls playback, an
     gfx::select_driver(GpuChoice::integrated);
     Scene scene({.queue = {test::Service::song(0), test::Service::song(1)}, .current = 0});
     scene.service.on_stream = [](Track, Quality) -> Task<Result<Stream>> {
-        co_return Stream{.url = "http://127.0.0.1:1/track.mp3"};
+        co_return Stream{.url = "", .level = "lossless"};
     };
     scene.draw();
     TrayMenu menu(scene.shell);
@@ -4023,26 +4025,26 @@ TEST_CASE("Settings displays version and update actions") {
     });
     scene.shell.updates.set_endpoint(server.url() + "/releases/latest");
     scene.shell.browser.open(Page::settings);
-    scene.draw(1180, 900);
+    scene.draw(1180, 980);
     const auto *gen = scene.find("General");
     REQUIRE(gen != nullptr);
-    const auto gen_runs = scene.click(*gen, 1180, 900);
+    const auto gen_runs = scene.click(*gen, 1180, 980);
     CHECK(drew(gen_runs, std::format("v{}", app_version())));
     CHECK(drew(gen_runs, "Check for updates"));
 
     const auto *check_btn = scene.find("Check for updates");
     REQUIRE(check_btn != nullptr);
-    scene.click(*check_btn, 1180, 900);
+    scene.click(*check_btn, 1180, 980);
     REQUIRE(scene.wait_until([&] {
         return scene.shell.updates.status() != Updates::Status::checking;
     }));
-    const auto avail_runs = scene.draw(1180, 900);
+    const auto avail_runs = scene.draw(1180, 980);
     CHECK(drew(avail_runs, "Update available: v99.0.0"));
     CHECK(drew(avail_runs, "View release"));
 
     const auto *view_btn = scene.find("View release");
     REQUIRE(view_btn != nullptr);
-    scene.click(*view_btn, 1180, 900);
+    scene.click(*view_btn, 1180, 980);
     REQUIRE(scene.opened_urls.size() == 1);
     CHECK(scene.opened_urls[0] == "https://github.com/juvevood/july/releases/tag/v99.0.0");
 }
@@ -4446,4 +4448,670 @@ TEST_CASE("player bar string keeps light-mode bead legible, bends chorus with pl
     const auto played_img = scene.g.renderer.render_offscreen(1180, 760, scene.painter.prims());
     REQUIRE(played_img.data);
     CHECK(ring_contrast(played_img, x_at(75.0), cy, 0, 2) > 0.5);
+}
+
+TEST_CASE("liked songs cover falls back past failed URLs, updates profile card, and survives playlist refresh") {
+    gfx::select_driver(GpuChoice::integrated);
+    test::Server server([](std::string_view req) -> std::string {
+        if (req.empty() || static_cast<unsigned char>(req[0]) == 0x16) {
+            return {};
+        }
+        return "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    });
+    Scene scene;
+    const std::string broken_cover = server.url() + "/missing-liked.jpg";
+    const std::string broken_track = server.url() + "/missing-track.jpg";
+    const std::string track_cover = "https://cdn.example/liked-fallback.jpg";
+    gfx::Image fallback_img{.w = 128, .h = 128, .px = std::vector<uint8_t>(128 * 128 * 4, 210)};
+    scene.shell.images.put(track_cover, 256, fallback_img);
+    scene.shell.images.put(track_cover, 128, fallback_img);
+
+    auto is_hero_cover = [](const gfx::Prim &pr) {
+        return static_cast<gfx::Kind>(pr.info[0]) == gfx::Kind::image && pr.rect[0] >= 220.f && pr.rect[1] <= 240.f && pr.rect[2] >= 100.f && pr.rect[3] >= 100.f &&
+               pr.color[3] > 0.5f;
+    };
+    auto is_hero_built_in = [](const gfx::Prim &pr) {
+        return static_cast<gfx::Kind>(pr.info[0]) == gfx::Kind::rect && (pr.info[2] & gfx::flag_gradient) != 0 && pr.rect[0] >= 220.f && pr.rect[1] <= 240.f &&
+               pr.rect[2] >= 100.f && pr.rect[2] <= 200.f && pr.rect[3] >= 100.f && pr.rect[3] <= 200.f;
+    };
+
+    Track no_cover = test::Service::song(0);
+    no_cover.cover.clear();
+    Track with_cover = test::Service::song(1);
+    with_cover.cover = track_cover;
+
+    // 1. A failed playlist cover falls back past an empty first track to the next working track cover.
+    scene.service.on_playlist = [&](Card) -> Task<Result<PlaylistInfo>> {
+        co_return PlaylistInfo{.title = "Liked", .cover = broken_cover, .count = 2, .tracks = {no_cover, with_cover}};
+    };
+    scene.shell.browser.open(Page::liked);
+    scene.draw(1180, 760);
+    REQUIRE(scene.wait_until([&] {
+        return scene.shell.images.get(broken_cover, 256).failed;
+    }));
+    scene.draw(1180, 760);
+    CHECK(std::ranges::any_of(scene.painter.prims(), is_hero_cover));
+
+    // 2. When every candidate URL fails, Page::liked falls back to the built-in heart artwork instead of a blank box.
+    Track dead_track = test::Service::song(2);
+    dead_track.cover = broken_track;
+    scene.service.on_playlist = [&](Card) -> Task<Result<PlaylistInfo>> {
+        co_return PlaylistInfo{.title = "Liked", .cover = broken_track, .count = 1, .tracks = {dead_track}};
+    };
+    scene.shell.library.shelf(Source::netease).liked.cover.clear();
+    scene.shell.browser.reload_list();
+    scene.draw(1180, 760);
+    REQUIRE(scene.wait_until([&] {
+        return scene.shell.images.get(broken_track, 256).failed;
+    }));
+    scene.draw(1180, 760);
+    CHECK_FALSE(std::ranges::any_of(scene.painter.prims(), is_hero_cover));
+    CHECK(std::ranges::any_of(scene.painter.prims(), is_hero_built_in));
+
+    // 3. Empty playlist cover backfills shelf().liked.cover from tracks, survives library refresh, and refreshes Own Profile.
+    auto is_card_image = [](const gfx::Prim &pr) {
+        return static_cast<gfx::Kind>(pr.info[0]) == gfx::Kind::image && pr.rect[0] >= 220.f && pr.rect[1] >= 150.f && pr.rect[2] >= 100.f && pr.rect[3] >= 100.f &&
+               pr.color[3] > 0.5f;
+    };
+    scene.shell.library.shelf(Source::netease).liked.cover.clear();
+    scene.shell.browser.open_own_profile();
+    REQUIRE(scene.shell.browser.route().profile != nullptr);
+    scene.shell.social.show(scene.shell.browser.route().profile, Social::Section::playlists);
+    scene.draw(1180, 760);
+    scene.draw(1180, 760);
+    CHECK_FALSE(std::ranges::any_of(scene.painter.prims(), is_card_image));
+
+    scene.service.on_playlist = [&](Card) -> Task<Result<PlaylistInfo>> {
+        co_return PlaylistInfo{.title = "Liked", .cover = "", .count = 2, .tracks = {no_cover, with_cover}};
+    };
+    scene.shell.browser.open(Page::liked);
+    scene.shell.browser.reload_list();
+    scene.draw(1180, 760);
+    CHECK(scene.shell.library.shelf(Source::netease).liked.cover == track_cover);
+
+    // Re-running library load (user_playlists returns empty liked cover) must preserve the backfilled liked cover.
+    spawn(scene.shell.library.load(Source::netease));
+    scene.flush_deferred();
+    CHECK(scene.shell.library.shelf(Source::netease).liked.cover == track_cover);
+
+    scene.shell.browser.open_own_profile();
+    scene.draw(1180, 760);
+    scene.draw(1180, 760);
+    CHECK(std::ranges::any_of(scene.painter.prims(), is_card_image));
+}
+
+TEST_CASE("player bar seek preview fades out safely after clearing queue and stage art stays finite at tiny height") {
+    gfx::select_driver(GpuChoice::integrated);
+    // 1. Hover progress bar so seek-preview is active, then clear queue while the preview bubble fades out.
+    Scene scene({.motion = 1.0, .queue = {test::Service::song(0)}, .current = 0});
+    scene.draw_dt(1180, 760, 0.02);
+
+    const ui::Rect strip{0, 760 - PlayerBar::height, 1180, PlayerBar::height};
+    const auto bar_l = PlayerBar::layout(strip);
+    const ui::Rect centre = ui::center(bar_l.centre, std::min(std::max(120.f, bar_l.centre.w - 16.f), 600.f), bar_l.centre.h);
+    const auto clock_st = scene.ui.theme().style(ui::type::micro, scene.ui.theme().faint(), text::tabular_nums);
+    const float clock_w = std::ceil(std::max(scene.painter.measure("3:20", clock_st), scene.painter.measure("0:00", clock_st))) + 2;
+    const ui::Rect rail = ui::Rect{centre.x + clock_w, bar_l.card.y + 46, centre.w - 2 * clock_w, 20}.inset(10, 0);
+    scene.point(rail.x + rail.w * 0.5f, rail.y + rail.h * 0.5f);
+    std::span<const ui::Painter::Run> hovered;
+    for (int i = 0; i < 8; ++i) {
+        hovered = scene.draw_dt(1180, 760, 0.03);
+    }
+    REQUIRE(drew(hovered, "1:40"));
+
+    scene.shell.playback.clear();
+    REQUIRE(scene.shell.playback.current() == nullptr);
+    for (int i = 0; i < 8; ++i) {
+        scene.draw_dt(1180, 760, 0.03);
+    }
+
+    // 2. Stage art at heights where large.cover.w == 72 (and smaller) must never divide 0/0 into NaN.
+    Scene stage_scene({.queue = {test::Service::song(0)}, .current = 0});
+    stage_scene.shell.stage.show(true);
+    for (float page_h : {272.f, 200.f}) {
+        const float win_h = page_h + Scene::titlebar + PlayerBar::height;
+        stage_scene.draw(1180, win_h);
+        stage_scene.draw(1180, win_h);
+        for (const auto &pr : stage_scene.painter.prims()) {
+            for (float v : pr.rect) {
+                CHECK(std::isfinite(v));
+            }
+            for (float v : pr.radii) {
+                CHECK(std::isfinite(v));
+            }
+        }
+        for (const auto &run : stage_scene.painter.runs()) {
+            CHECK(std::isfinite(run.box.x));
+            CHECK(std::isfinite(run.box.y));
+            CHECK(std::isfinite(run.box.w));
+            CHECK(std::isfinite(run.box.h));
+        }
+    }
+}
+
+TEST_CASE("radio Next in Dynamic Island and tray popup refreshes the track before drawing the heart button") {
+    gfx::select_driver(GpuChoice::integrated);
+    Scene scene;
+    scene.service.on_stream = [](Track, Quality) -> Task<Result<Stream>> {
+        co_return Stream{.url = "", .level = "lossless"};
+    };
+    scene.draw();
+    const Track liked_song = test::Service::song(1);
+    const Track next_song = test::Service::song(0);
+    REQUIRE(scene.shell.library.liked(liked_song));
+    REQUIRE_FALSE(scene.shell.library.liked(next_song));
+
+    // Synchronously replace the radio queue on skip(1), invalidating pointers into the previous queue buffer.
+    scene.shell.playback.on_radio_skip = [&](SourceKey src) {
+        scene.shell.playback.play_radio(std::move(src), {next_song}, 0);
+    };
+
+    // 1. Dynamic Island.
+    scene.shell.desktop.set_island(true);
+    scene.shell.playback.play_radio(Source::netease, {liked_song}, 0);
+    const ui::Rect pill = scene.draw_desktop(1280, 720);
+    const ui::FrameInput hover{.x = pill.x + pill.w * 0.5f, .y = pill.y + pill.h * 0.5f, .inside = true};
+    scene.draw_desktop(1280, 720, hover, 0.5);
+    scene.draw_desktop(1280, 720, hover, 1.0);
+    REQUIRE(scene.find("heart-fill", true) != nullptr);
+    const auto *island_next = scene.find("skip-forward", true);
+    REQUIRE(island_next != nullptr);
+    {
+        const float nx = island_next->box.x + island_next->box.w * 0.5f;
+        const float ny = island_next->box.y + island_next->box.h * 0.5f;
+        ui::FrameInput click{.x = nx, .y = ny, .inside = true};
+        click.actions = {{.x = nx, .y = ny, .button = BTN_LEFT, .press = true}, {.x = nx, .y = ny, .button = BTN_LEFT, .press = false}};
+        scene.draw_desktop(1280, 720, std::move(click), 0.05);
+    }
+    REQUIRE(scene.shell.playback.current() != nullptr);
+    CHECK(scene.shell.playback.current()->id == next_song.id);
+    CHECK(scene.find("heart", true) != nullptr);
+    CHECK(scene.find("heart-fill", true) == nullptr);
+
+    // 2. TrayMenu.
+    scene.shell.playback.play_radio(Source::netease, {liked_song}, 0);
+    TrayMenu menu(scene.shell);
+    ui::Ui tray_ui;
+    double now = 1.0;
+    auto tray_frame = [&](ui::FrameInput in = {}) {
+        now += 1.0;
+        scene.painter.begin(1, 0, 0);
+        tray_ui.begin(scene.painter, scene.theme(), 1920, 1080, now, in);
+        const auto action = menu.draw(tray_ui, 1920, 1080);
+        tray_ui.end();
+        in.consumed();
+        return action;
+    };
+    menu.open(1860, 1060, true, now);
+    CHECK(tray_frame() == TrayMenu::Action::none);
+    REQUIRE(scene.find("heart-fill", true) != nullptr);
+    const auto *tray_next = scene.find("skip-forward-fill", true);
+    REQUIRE(tray_next != nullptr);
+    {
+        const float nx = tray_next->box.x + tray_next->box.w * 0.5f;
+        const float ny = tray_next->box.y + tray_next->box.h * 0.5f;
+        ui::FrameInput click{.x = nx, .y = ny, .inside = true};
+        click.actions = {{.x = nx, .y = ny, .button = BTN_LEFT, .press = true}, {.x = nx, .y = ny, .button = BTN_LEFT, .press = false}};
+        CHECK(tray_frame(std::move(click)) == TrayMenu::Action::none);
+    }
+    REQUIRE(scene.shell.playback.current() != nullptr);
+    CHECK(scene.shell.playback.current()->id == next_song.id);
+    CHECK(scene.find("heart", true) != nullptr);
+    CHECK(scene.find("heart-fill", true) == nullptr);
+}
+
+TEST_CASE("multi-section artist bio renders every section without underflow or out-of-bounds reads") {
+    gfx::select_driver(GpuChoice::integrated);
+    struct BioService : test::Service {
+        Task<Result<std::vector<std::pair<std::string, std::string>>>> artist_intro(std::string) override {
+            co_return std::vector<std::pair<std::string, std::string>>{
+                {"Early career", "First line of biography.\nSecond line of biography.\nThird line of biography."},
+                {"Discography", "Short closing note."},
+            };
+        }
+    } bio;
+    bio.capabilities.artist_intro = true;
+
+    Scene scene;
+    scene.shell.env.providers.add({.source = Source::subsonic, .instance = "bio", .provider = &bio});
+    scene.shell.browser.open(Card{.kind = CardKind::artist, .source = Source::subsonic, .instance = "bio", .id = "art-bio", .title = "Bio Artist"});
+    scene.draw();
+    const auto *about_tab = scene.find("About");
+    REQUIRE(about_tab != nullptr);
+    const auto runs = scene.click(*about_tab);
+    CHECK(drew(runs, "Early career"));
+    CHECK(drew(runs, "First line of biography."));
+    CHECK(drew(runs, "Third line of biography."));
+    CHECK(drew(runs, "Discography"));
+    CHECK(drew(runs, "Short closing note."));
+}
+
+TEST_CASE("settings font picker modal stays valid after leaving settings releases font cache") {
+    gfx::select_driver(GpuChoice::integrated);
+    Scene scene({.dark = true});
+    scene.shell.browser.open(Page::settings);
+    scene.draw(1180, 760);
+    for (int i = 0; i < 6; ++i) {
+        scene.wheel(760, 420, 140.f, 1180, 760, 0.05);
+    }
+    scene.draw(1180, 760);
+
+    const auto *numeric_lbl = scene.find("Numeric font");
+    REQUIRE(numeric_lbl != nullptr);
+    const auto pill = std::ranges::find_if(scene.painter.runs(), [&](const auto &run) {
+        return !run.icon && run.text == "Follow UI font" && std::abs(run.box.y - numeric_lbl->box.y) < 30.f;
+    });
+    REQUIRE(pill != scene.painter.runs().end());
+    scene.click(*pill, 1180, 760);
+    REQUIRE(scene.ui.modal_open());
+
+    // External navigation leaves Settings (calling settings.release_cache()) before Ui::end() draws the modal.
+    scene.shell.browser.open(Page::recommend);
+    scene.draw(1180, 760);
+    CHECK(scene.ui.modal_open());
+    // Filtering inside the still-open modal re-iterates its retained font snapshot without UAF.
+    scene.type("a", 1180, 760);
+    CHECK(scene.ui.modal_open());
+}
+
+TEST_CASE("unliking on sorted liked page with same-frame Ctrl+A does not read stale track indices out of bounds") {
+    gfx::select_driver(GpuChoice::integrated);
+    Scene scene({.queue = {test::Service::song(1)}, .current = 0});
+    scene.shell.library.toggle_like(test::Service::song(0));
+    scene.shell.browser.open(Page::liked);
+    scene.draw();
+    scene.draw();
+    REQUIRE(scene.shell.browser.route().list != nullptr);
+    const size_t initial_count = scene.shell.browser.route().list->tracks.size();
+    REQUIRE(initial_count >= 3);
+
+    // Sort by Title so Tracks::prepare() populates view_order_ (projected TrackView).
+    const auto *title_hdr = scene.find("Title");
+    REQUIRE(title_hdr != nullptr);
+    scene.click(*title_hdr);
+
+    // 1. Unlike via bottom player-bar heart (runs in Stage::art after Tracks::list) + Ctrl+A in the same frame.
+    const ui::Painter::Run *bar_heart = nullptr;
+    for (const auto &run : scene.painter.runs()) {
+        if (run.icon && run.text == "heart-fill" && run.box.y > 680.f) {
+            bar_heart = &run;
+            break;
+        }
+    }
+    REQUIRE(bar_heart != nullptr);
+    {
+        const float hx = bar_heart->box.x + bar_heart->box.w * 0.5f;
+        const float hy = bar_heart->box.y + bar_heart->box.h * 0.5f;
+        ui::FrameInput in{.x = hx, .y = hy, .inside = true, .mods = wl::mod_ctrl};
+        in.actions = {{.x = hx, .y = hy, .button = BTN_LEFT, .press = true}, {.x = hx, .y = hy, .button = BTN_LEFT, .press = false}};
+        in.keys = {{.keysym = XKB_KEY_a, .mods = wl::mod_ctrl, .pressed = true}};
+        scene.step(1180, 760, std::move(in), 1.0);
+    }
+    CHECK(scene.shell.browser.route().list->tracks.size() == initial_count - 1);
+    scene.draw();
+
+    // 2. Unlike via a row heart + Ctrl+A in the same frame.
+    const ui::Painter::Run *row_heart = nullptr;
+    for (const auto &run : scene.painter.runs()) {
+        if (run.icon && run.text == "heart-fill" && run.box.x > 800.f && run.box.y > 220.f && run.box.y < 640.f) {
+            row_heart = &run;
+            break;
+        }
+    }
+    REQUIRE(row_heart != nullptr);
+    {
+        const float hx = row_heart->box.x + row_heart->box.w * 0.5f;
+        const float hy = row_heart->box.y + row_heart->box.h * 0.5f;
+        ui::FrameInput in{.x = hx, .y = hy, .inside = true, .mods = wl::mod_ctrl};
+        in.actions = {{.x = hx, .y = hy, .button = BTN_LEFT, .press = true}, {.x = hx, .y = hy, .button = BTN_LEFT, .press = false}};
+        in.keys = {{.keysym = XKB_KEY_a, .mods = wl::mod_ctrl, .pressed = true}};
+        scene.step(1180, 760, std::move(in), 1.0);
+    }
+    CHECK(scene.shell.browser.route().list->tracks.size() == initial_count - 2);
+
+    // On the next frame, Ctrl+A cleanly selects all remaining tracks.
+    scene.draw();
+    scene.key(XKB_KEY_a, wl::mod_ctrl);
+    CHECK(scene.shell.browser.selection().chosen.size() == initial_count - 2);
+}
+
+TEST_CASE("subsonic own profile overview preserves server instance for playlists shelf") {
+    gfx::select_driver(GpuChoice::integrated);
+    test::Service server;
+    Scene scene;
+    const SourceKey sk{Source::subsonic, "work"};
+    scene.shell.env.providers.add({.source = Source::subsonic, .instance = "work", .provider = &server});
+    spawn(scene.shell.library.load(sk));
+    REQUIRE(scene.shell.browser.open_own_profile(sk));
+    scene.draw();
+    const auto overview = scene.draw();
+    CHECK(drew(overview, "Mixtape 1"));
+}
+
+TEST_CASE("playlist editor preserves unknown privacy on rename and retains in-flight privacy toggle") {
+    gfx::select_driver(GpuChoice::integrated);
+    struct PrivacyService : test::Service {
+        std::vector<std::pair<std::string, PlaylistUpdate>> updates;
+        Task<Result<void>> update_playlist(std::string id, PlaylistUpdate update) override {
+            updates.emplace_back(std::move(id), std::move(update));
+            co_return Result<void>{};
+        }
+    } server;
+    server.capabilities.playlist_privacy_edit = true;
+
+    Scene scene;
+    const SourceKey sk{Source::subsonic, "priv"};
+    scene.shell.env.providers.add({.source = Source::subsonic, .instance = "priv", .provider = &server});
+    spawn(scene.shell.library.load(sk));
+    scene.draw();
+
+    // 1. Metadata fails (initial_hidden unknown): renaming must not silently send update.hidden = false.
+    server.on_playlist = [](Card) -> Task<Result<PlaylistInfo>> {
+        co_return std::unexpected("offline");
+    };
+    scene.shell.dialogs.edit_playlist(scene.ui, Card{.source = Source::subsonic, .instance = "priv", .id = "pl-1", .title = "Secret Mix", .owned = true});
+    scene.draw();
+    scene.type("New ");
+    const auto *save = scene.find("Save changes");
+    REQUIRE(save != nullptr);
+    scene.click(*save);
+    REQUIRE(server.updates.size() == 1);
+    CHECK(server.updates[0].first == "pl-1");
+    CHECK(server.updates[0].second.name == "New Secret Mix");
+    CHECK_FALSE(server.updates[0].second.hidden.has_value());
+
+    // 2. User toggles Private while load_playlist_meta is in flight: late response must not overwrite it.
+    test::Gate meta_gate;
+    server.on_playlist = [&](Card) -> Task<Result<PlaylistInfo>> {
+        co_await meta_gate;
+        co_return PlaylistInfo{.hidden = false};
+    };
+    scene.shell.dialogs.edit_playlist(scene.ui, Card{.source = Source::subsonic, .instance = "priv", .id = "pl-2", .title = "Mix", .owned = true});
+    scene.draw();
+    REQUIRE(meta_gate.waiting());
+    const auto *priv_lbl = scene.find("Private playlist");
+    const auto *priv_sub = scene.find("Only you can see it");
+    REQUIRE(priv_lbl != nullptr);
+    REQUIRE(priv_sub != nullptr);
+    const float toggle_x = 1180.f * 0.5f + 420.f * 0.5f - 28.f - 20.f;
+    const float toggle_y = (priv_lbl->box.y + priv_sub->box.bottom()) * 0.5f;
+    scene.click(toggle_x, toggle_y);
+    meta_gate.release();
+    scene.draw();
+    save = scene.find("Save changes");
+    REQUIRE(save != nullptr);
+    scene.click(*save);
+    REQUIRE(server.updates.size() == 2);
+    CHECK(server.updates[1].first == "pl-2");
+    CHECK(server.updates[1].second.hidden == true);
+}
+
+TEST_CASE("atlas sheet rejects oversized glyph widths before allocating a new shelf") {
+    gfx::select_driver(GpuChoice::integrated);
+    Scene scene;
+    const auto &under = scene.shaper.shape("_");
+    REQUIRE(under.glyphs.size() == 1);
+    REQUIRE(under.width > 0.f);
+    const auto &g = under.glyphs[0];
+
+    // Width exceeds initial 1024px sheet while height stays well under 1024px: must grow sheet to 2048px, never upload OOB.
+    REQUIRE(scene.atlas.size() == 1024);
+    const auto &grown = scene.atlas.glyph(g.face, g.gid, 1400.f / under.width, 0);
+    CHECK(scene.atlas.size() == 2048);
+    CHECK(grown.w > 1024);
+    CHECK(grown.w <= 2048);
+    CHECK(grown.h < 1024);
+    scene.painter.begin(1, 0, 0);
+    const auto img = scene.g.renderer.render_offscreen(64, 64, scene.painter.prims());
+    REQUIRE(img.data);
+
+    // Width exceeding the 2048px maximum returns an empty entry without wiping the sheet or issuing OOB uploads.
+    scene.atlas.begin_frame();
+    const auto &too_wide = scene.atlas.glyph(g.face, g.gid, 3200.f / under.width, 0);
+    CHECK(too_wide.w == 0);
+    CHECK_FALSE(scene.atlas.reset());
+}
+
+TEST_CASE("search_page rebinds source and tab state in the same frame after inline switches") {
+    gfx::select_driver(GpuChoice::integrated);
+    bool nas_fail = false;
+    test::Service nas;
+    nas.capabilities.search = {true, true, true, false, false};
+    nas.on_search = [&](std::string, SearchKind kind, int, int) -> Task<Result<Batch>> {
+        if (nas_fail) {
+            co_return std::unexpected("offline");
+        }
+        if (kind == SearchKind::tracks) {
+            Track t = test::Service::song(0);
+            t.source = Source::subsonic;
+            t.instance = "nas";
+            t.id = "nas-1";
+            t.title = "NAS Track";
+            co_return Batch{.tracks = {std::move(t)}, .total = 1};
+        }
+        co_return Batch{};
+    };
+
+    Scene scene;
+    scene.service.on_search = [](std::string, SearchKind kind, int, int) -> Task<Result<Batch>> {
+        if (kind == SearchKind::tracks) {
+            Batch out{.total = 30};
+            for (int i = 0; i < 30; ++i) {
+                Track t = test::Service::song(i);
+                t.id = std::format("tr-{}", i);
+                t.title = std::format("Track {}", i);
+                out.tracks.push_back(std::move(t));
+            }
+            co_return out;
+        }
+        if (kind == SearchKind::albums) {
+            co_return Batch{.cards = {Card{.kind = CardKind::album, .id = "alb-1", .title = "Album One"}}, .total = 1};
+        }
+        if (kind == SearchKind::users) {
+            co_return Batch{.cards = {Card{.kind = CardKind::user, .id = "u-1", .title = "NetEase User"}}, .total = 1};
+        }
+        co_return Batch{};
+    };
+    scene.shell.env.providers.add({.source = Source::subsonic, .instance = "nas", .name = "Home NAS", .short_name = "NAS", .provider = &nas});
+
+    auto click_once = [&](const ui::Painter::Run &run) {
+        const float x = run.box.x + run.box.w * 0.5f;
+        const float y = run.box.y + run.box.h * 0.5f;
+        ui::FrameInput in{.x = x, .y = y, .inside = true};
+        in.actions = {{.x = x, .y = y, .button = BTN_LEFT, .press = true}, {.x = x, .y = y, .button = BTN_LEFT, .press = false}};
+        return scene.step(1180, 760, std::move(in), 1.0);
+    };
+
+    scene.shell.browser.query = "night";
+    scene.shell.browser.search();
+    const auto initial = scene.draw();
+    REQUIRE(drew(initial, "Track 0"));
+
+    // Scroll Tracks down so Track 0 leaves the viewport.
+    for (int i = 0; i < 6; ++i) {
+        scene.wheel(600, 420, 120.f, 1180, 760, 0.05);
+    }
+    scene.point(0, 0);
+    const auto scrolled = scene.draw();
+    REQUIRE_FALSE(drew(scrolled, "Track 0"));
+
+    // 1. Clicking Albums rebinds scroll & shown on the click frame itself without clamping Tracks' saved scroll to 0.
+    const auto *albums_tab = scene.find("Albums");
+    REQUIRE(albums_tab != nullptr);
+    const auto album_click = click_once(*albums_tab);
+    CHECK(scene.shell.browser.search_tab() == 1);
+    CHECK(drew(album_click, "1 albums found"));
+    CHECK_FALSE(drew(album_click, "30 songs found"));
+    CHECK(drew(album_click, "Album One"));
+
+    const auto *tracks_tab = scene.find("Tracks");
+    REQUIRE(tracks_tab != nullptr);
+    const auto back_tracks = scene.click(*tracks_tab);
+    CHECK(scene.shell.browser.search_tab() == 0);
+    CHECK_FALSE(drew(back_tracks, "Track 0"));
+
+    // 2. Switching from NetEase Users tab to NAS via inline switcher re-resolves source, tab_enabled, and shown on the click frame.
+    const auto *users_tab = scene.find("Users");
+    REQUIRE(users_tab != nullptr);
+    const auto users_view = scene.click(*users_tab);
+    REQUIRE(scene.shell.browser.search_tab() == 4);
+    REQUIRE(drew(users_view, "NetEase User"));
+
+    const auto *nas_btn = scene.find("NAS");
+    REQUIRE(nas_btn != nullptr);
+    const auto nas_click = click_once(*nas_btn);
+    CHECK(scene.shell.browser.search_source() == SourceKey{Source::subsonic, "nas"});
+    CHECK(scene.shell.browser.search_tab() == 0);
+    CHECK(drew(nas_click, "1 songs found"));
+    CHECK(drew(nas_click, "NAS Track"));
+    CHECK_FALSE(drew(nas_click, "NetEase User"));
+    CHECK(std::ranges::none_of(nas_click, [](const ui::Painter::Run &run) {
+        return !run.icon && run.text == "Playlists" && run.box.x >= 220.f;
+    }));
+    CHECK_FALSE(drew(nas_click, "Users"));
+
+    // 3. Error subtitle immediately names the newly switched source on the click frame.
+    nas_fail = true;
+    scene.shell.browser.search_on(Source::netease, "err");
+    scene.draw();
+    nas_btn = scene.find("NAS");
+    REQUIRE(nas_btn != nullptr);
+    const auto err_click = click_once(*nas_btn);
+    CHECK(drew(err_click, "Could not search NAS"));
+    CHECK_FALSE(drew(err_click, "Could not search NetEase"));
+}
+
+TEST_CASE("player bar quality switcher stays visible across widths, sleep timer, and stage, and audio info picker updates quality") {
+    gfx::select_driver(GpuChoice::integrated);
+    Scene scene({.queue = {test::Service::song(0)}, .current = 0});
+    scene.config().playback.lyric_fallback = false;
+    scene.service.on_stream = [](Track, Quality) -> Task<Result<Stream>> {
+        co_return Stream{.url = "", .level = "lossless"};
+    };
+    scene.service.on_lyrics = [](Track) -> Task<Result<std::vector<LyricLine>>> {
+        co_return std::vector<LyricLine>{{.time = 1.0, .text = "Original", .translation = "Translated", .romanization = "Romanized"}};
+    };
+    scene.shell.playback.jump(0);
+    REQUIRE(scene.shell.playback.has_translation());
+    REQUIRE(scene.shell.playback.has_romanization());
+
+    auto find_bar_quality = [&](std::span<const ui::Painter::Run> runs, float w, float h) -> const ui::Painter::Run * {
+        const ui::Rect strip{0, h - PlayerBar::height, w, PlayerBar::height};
+        const auto bar_l = PlayerBar::layout(strip);
+        for (const auto &run : runs) {
+            if (run.box.y < strip.y) {
+                continue;
+            }
+            if ((!run.icon && run.text == "Lossless") || (run.icon && run.text == "audio-lines")) {
+                CHECK(run.box.x >= bar_l.tools.x - 1.f);
+                CHECK(run.box.right() <= bar_l.tools.right() + 1.f);
+                CHECK_FALSE(overlaps(run.box, bar_l.centre));
+                return &run;
+            }
+        }
+        return nullptr;
+    };
+
+    // 1. Minimum width (720px, compact), with and without an active sleep timer.
+    scene.draw(720, 600);
+    const auto r720 = scene.draw(720, 600);
+    CHECK(scene.shell.compact());
+    CHECK(find_bar_quality(r720, 720, 600) != nullptr);
+
+    scene.shell.playback.set_sleep_after_track();
+    scene.draw(720, 600);
+    const auto r720s = scene.draw(720, 600);
+    CHECK(find_bar_quality(r720s, 720, 600) != nullptr);
+
+    // 2. Non-compact desktop widths across the 900px/888px hysteresis breakpoint, with and without sleep timer.
+    scene.shell.playback.cancel_sleep_timer();
+    scene.draw(1180, 760);
+    scene.draw(900, 760);
+    const auto r900 = scene.draw(900, 760);
+    CHECK_FALSE(scene.shell.compact());
+    const auto *q900 = find_bar_quality(r900, 900, 760);
+    REQUIRE(q900 != nullptr);
+    const auto qmenu = scene.click(*q900, 900, 760);
+    CHECK(drew(qmenu, "Standard (128 kbps)"));
+    const auto *std_item = scene.find("Standard (128 kbps)");
+    REQUIRE(std_item != nullptr);
+    scene.click(*std_item, 900, 760);
+    REQUIRE(scene.setting_changes.size() == 1);
+    CHECK(scene.setting_changes.back() == std::tuple<std::string, std::string, std::string>{"playback", "quality", "\"standard\""});
+
+    scene.shell.playback.set_sleep_after_track();
+    for (float w : {900.f, 888.f}) {
+        CAPTURE(w);
+        scene.draw(w, 760);
+        const auto runs = scene.draw(w, 760);
+        CHECK_FALSE(scene.shell.compact());
+        CHECK(find_bar_quality(runs, w, 760) != nullptr);
+    }
+
+    // 3. Stage with BOTH comments and secondary lyrics present across narrow, breakpoint, default, and wide widths.
+    scene.shell.playback.cancel_sleep_timer();
+    scene.shell.stage.show(true);
+    auto has_stage_icon = [](std::span<const ui::Painter::Run> runs, std::string_view name) {
+        return std::ranges::any_of(runs, [&](const ui::Painter::Run &run) {
+            return run.icon && run.text == name;
+        });
+    };
+    for (auto [w, h, wide] : std::array<std::tuple<float, float, bool>, 4>{{{1180.f, 760.f, true}, {1920.f, 1080.f, true}, {900.f, 760.f, false}, {720.f, 600.f, false}}}) {
+        CAPTURE(w);
+        scene.draw(w, h);
+        const auto runs = scene.draw(w, h);
+        CHECK(has_stage_icon(runs, "message-square") == wide);
+        CHECK(has_stage_icon(runs, "languages") == wide);
+        CHECK(has_stage_icon(runs, "audio-lines") == wide);
+        if (wide) {
+            const ui::Painter::Run *previous = nullptr, *next = nullptr;
+            float tools_left = std::numeric_limits<float>::max(), tools_right = std::numeric_limits<float>::lowest();
+            for (const auto &run : runs) {
+                if (!run.icon) {
+                    continue;
+                }
+                if (run.text == "skip-back-fill") {
+                    previous = &run;
+                } else if (run.text == "skip-forward-fill") {
+                    next = &run;
+                } else if (run.text == "audio-lines" || run.text == "list-music" || run.text == "repeat" || run.text == "repeat-1" || run.text == "shuffle" ||
+                           run.text == "message-square" || run.text == "languages" || run.text == "captions" || run.text == "volume-1" || run.text == "volume-2" ||
+                           run.text == "volume-x") {
+                    tools_left = std::min(tools_left, run.box.x);
+                    tools_right = std::max(tools_right, run.box.right());
+                }
+            }
+            REQUIRE(previous != nullptr);
+            REQUIRE(next != nullptr);
+            const float transport_center = (previous->box.x + previous->box.right() + next->box.x + next->box.right()) * 0.25f;
+            const float tools_center = (tools_left + tools_right) * 0.5f;
+            CHECK(std::abs(tools_center - transport_center) < 8.f);
+        }
+    }
+
+    // 4. Audio Info modal quality picker on Stage opens the quality menu and writes the selected tier.
+    scene.draw(1180, 760);
+    const auto stage_runs = scene.draw(1180, 760);
+    REQUIRE(drew(stage_runs, "Lossless"));
+    const auto *fmt = scene.find("Lossless");
+    REQUIRE(fmt != nullptr);
+    const auto info_runs = scene.click(*fmt, 1180, 760);
+    REQUIRE(scene.ui.modal_open());
+    const auto *qkey = scene.find("Audio quality");
+    REQUIRE(qkey != nullptr);
+    const ui::Painter::Run *modal_qbtn = nullptr;
+    for (const auto &run : info_runs) {
+        if (!run.icon && run.text == "Lossless" && run.box.x > qkey->box.right() && std::abs(run.box.y - qkey->box.y) < 20.f) {
+            modal_qbtn = &run;
+            break;
+        }
+    }
+    REQUIRE(modal_qbtn != nullptr);
+    const auto modal_menu = scene.click(*modal_qbtn, 1180, 760);
+    CHECK(drew(modal_menu, "Hi-Res (FLAC 24-bit)"));
+    const auto *hires_item = scene.find("Hi-Res (FLAC 24-bit)");
+    REQUIRE(hires_item != nullptr);
+    scene.click(*hires_item, 1180, 760);
+    REQUIRE(scene.setting_changes.size() == 2);
+    CHECK(scene.setting_changes.back() == std::tuple<std::string, std::string, std::string>{"playback", "quality", "\"hires\""});
 }

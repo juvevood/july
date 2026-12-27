@@ -53,7 +53,7 @@ namespace july::qq {
             Str mid, name;
         };
         struct QAlbumRef {
-            Str mid, name, title;
+            Str mid, pmid, name, title;
         };
         struct QFile {
             Str media_mid;
@@ -156,7 +156,7 @@ namespace july::qq {
             };
             struct Info {
                 uint64_t id = 0;
-                Str title, picurl, picurl2, desc, host_nick, encrypt_uin;
+                Str title, picurl, picurl2, logo, desc, host_nick, encrypt_uin;
                 std::optional<int64_t> listennum, ordernum;
                 int songnum = 0;
                 Vec<int> vec_tagid;
@@ -646,11 +646,13 @@ namespace july::qq {
                         return a.name ? std::string_view(*a.name) : std::string_view{};
                     });
             }
+            std::string_view cover_album;
             if (s.album) {
                 t.album = first_nonempty({nonempty(s.album->title), nonempty(s.album->name)});
                 t.album_id = s.album->mid.value_or("");
+                cover_album = !nonempty(s.album->pmid).empty() ? nonempty(s.album->pmid) : std::string_view(t.album_id);
             }
-            t.cover = t.album_id.empty() ? photo(1, t.artist_id) : photo(2, t.album_id);
+            t.cover = cover_album.empty() ? photo(1, t.artist_id) : photo(2, cover_album);
             t.duration = s.interval;
             t.type = s.type;
             if (s.action && s.action->bits != 0 && (s.action->bits & 0xEu) == 0) {
@@ -835,7 +837,7 @@ namespace july::qq {
         PlaylistInfo playlist_detail(const QDiss::Info &d, bool owned) {
             PlaylistInfo info;
             info.title = d.title.value_or("");
-            info.cover = first_nonempty({nonempty(d.picurl), nonempty(d.picurl2)});
+            info.cover = first_nonempty({nonempty(d.picurl), nonempty(d.picurl2), nonempty(d.logo)});
             info.creator = d.creator && !d.creator->nick.value_or("").empty() ? *d.creator->nick : d.host_nick.value_or("");
             info.creator_id = d.creator && !d.creator->encrypt_uin.value_or("").empty() ? *d.creator->encrypt_uin : d.encrypt_uin.value_or("");
             info.about = trimmed(d.desc);
@@ -1761,6 +1763,9 @@ namespace july::qq {
                 offset += static_cast<int>(page.tracks.size());
                 info.tracks.append_range(std::views::as_rvalue(page.tracks));
             }
+            if (info.cover.empty()) {
+                info.cover = std::string(first_track_cover(info.tracks));
+            }
             info.count = std::max(info.count, static_cast<int>(info.tracks.size()));
             co_return info;
         }
@@ -1782,6 +1787,9 @@ namespace july::qq {
                     } else {
                         info.count = static_cast<int>(info.tracks.size());
                     }
+                    if (info.cover.empty()) {
+                        info.cover = std::string(first_track_cover(info.tracks));
+                    }
                     return info;
                 });
         }
@@ -1799,6 +1807,9 @@ namespace july::qq {
             begin += static_cast<int>(part.size());
             more = !part.empty() && begin < d.total_song_num;
             info.tracks.append_range(std::views::as_rvalue(part));
+        }
+        if (info.cover.empty()) {
+            info.cover = std::string(first_track_cover(info.tracks));
         }
         info.count = std::max(info.count, static_cast<int>(info.tracks.size()));
         co_return info;
@@ -2303,9 +2314,15 @@ namespace july::qq {
         });
     }
 
+    namespace {
+        bool is_own_uid(const Client &client, std::string_view uid) {
+            const auto &own_id = client.get("musicid"), &own_enc = client.get("encrypt_uin");
+            return uid.empty() || uid == own_id || (!own_enc.empty() && uid == own_enc);
+        }
+    } // namespace
+
     Task<Result<std::pair<Card, std::vector<Card>>>> Qq::user_playlists(std::string uid) {
-        const auto &own_id = client.get("musicid"), &own_enc = client.get("encrypt_uin");
-        const bool own = uid.empty() || uid == own_id || (!own_enc.empty() && uid == own_enc);
+        const bool own = is_own_uid(client, uid);
         if (!own) {
             std::pair<Card, std::vector<Card>> out{{.source = Source::qq}, {}};
             StringHashSet seen;
@@ -2328,7 +2345,7 @@ namespace july::qq {
             co_return out;
         }
         auto out = co_await ok(parse_user_playlists(
-            co_await client.call({{"music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", std::format(R"({{"uin":{}}})", glz::write_json(own_id).value())}})));
+            co_await client.call({{"music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", std::format(R"({{"uin":{}}})", glz::write_json(client.get("musicid")).value())}})));
         auto favorites = co_await ok(co_await collected_playlists());
         out.second.insert(out.second.end(), std::make_move_iterator(favorites.begin()), std::make_move_iterator(favorites.end()));
         co_return out;
@@ -2573,8 +2590,9 @@ namespace july::qq {
 
     Task<Result<Profile>> Qq::profile(std::string uid) {
         const uint64_t gen = client.session_gen;
-        const bool own = uid == client.get("musicid");
+        const bool own = is_own_uid(client, uid);
         const auto &target = own ? client.get("encrypt_uin") : uid;
+        const std::string profile_id = uid.empty() ? client.get("musicid") : uid;
         std::optional<Profile> profile;
         if (!target.empty()) {
             const auto quoted = glz::write_json(target).value();
@@ -2582,7 +2600,7 @@ namespace july::qq {
                 parse_profile(co_await client.call({{"music.UnifiedHomepage.UnifiedHomepageSrv", "GetHomepageHeader", std::format(R"({{"uin":{},"IsQueryTabDetail":0}})", quoted)},
                                                     {"music.recommend.UserProfileSettingSvr", "GetProfileReport", std::format(R"({{"VisitAccount":{}}})", quoted)}},
                                                    Comm::android),
-                              uid);
+                              profile_id);
             if (gen != client.session_gen || !own || (parsed && !parsed->name.empty() && !parsed->avatar.empty())) {
                 co_return parsed;
             }
@@ -2625,7 +2643,7 @@ namespace july::qq {
             }
         }
         // The signed-in account's own lists take no host; anyone else is named by the encrypted ID.
-        std::string host = uid == client.get("musicid") ? "" : std::format(R"(,"HostUin":{})", glz::write_json(uid).value());
+        std::string host = is_own_uid(client, uid) ? "" : std::format(R"(,"HostUin":{})", glz::write_json(uid).value());
         co_return parse_people(
             co_await client.call({{"music.concern.RelationList", fans ? "GetFansList" : "GetFollowUserList", std::format(R"({{"From":{},"Size":30{}}})", from, host)}}), from);
     }

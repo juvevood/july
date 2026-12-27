@@ -43,6 +43,8 @@ namespace july {
 
         std::move_only_function<void()> on_change;                        // something worth saving changed
         std::move_only_function<void()> on_publish;                       // playback metadata or status changed (tray, etc.)
+        std::move_only_function<void()> on_lyrics;                        // lyrics timeline, loading state, or offset changed
+        std::move_only_function<void(double)> on_seeked;                  // song position jumped after an explicit seek
         std::move_only_function<void(const Track &)> on_prefetch;         // upcoming track about to be pre-buffered
         std::move_only_function<void(SourceKey)> on_radio_skip;           // a radio is asked for its next song
         std::move_only_function<void(const Track &, bool)> on_cloud_play; // a cloud-reported listen started or settled
@@ -144,6 +146,10 @@ namespace july {
         // The transport.
         // Playing, or about to: wanted, and fetching, loading or sounding.
         bool playing() const;
+        // True only while audio output is actually advancing (playing and not buffering).
+        bool advancing() const {
+            return !fetching_ && player_.state() == State::playing && !player_.buffering();
+        }
         // Wanted but not heard yet: the stream is being fetched, opened or buffered.
         bool waiting() const;
         void toggle();
@@ -193,7 +199,7 @@ namespace july {
 
         // Where the song stands. A preview is a part of its song: positions are in the file, times in the song.
         Timeline timeline() const {
-            return {current() ? static_cast<double>(current()->duration) : 0, player_.duration(), clip_start_};
+            return {current() ? static_cast<double>(current()->duration) : 0, fetching_ ? 0.0 : player_.duration(), clip_start_};
         }
         double position();
         double song_time() {
@@ -318,10 +324,10 @@ namespace july {
         void advance_shuffle();
         void stop_skip_run(std::string_view reason = {});
         void replace(std::vector<Track> list, int i, bool clear_failures = true);
-        void start(double at = 0, bool play = true, int direction = 1);
+        void start(double at = 0, bool play = true, int direction = 1, bool song_position = false);
         void step(int delta, bool automatic);
         // Stops the output and forgets the stream; the song stays current.
-        void halt();
+        void halt(double resume_at = 0);
         void stop_player(); // stops output and reports the actual listening time
         void report_listen(bool ended);
         Task<void> report_start(Track track);
@@ -377,6 +383,7 @@ namespace july {
         int skip_direction_ = 1;                        // keep searching in the requested direction until a track starts
         double resume_at_ = 0, last_pos_ = 0;           // nonnegative seconds within the current file
         std::optional<double> pending_song_seek_;       // nonnegative song seconds, only while fetching the stream
+        std::optional<double> pending_trial_start_;     // trial clip start carried across mid-fetch quality reloads
         float volume_ = 0.7f;
         bool muted_ = false;
 

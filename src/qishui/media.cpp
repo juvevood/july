@@ -14,14 +14,14 @@ namespace july::qishui {
     std::vector<LyricLine> parse_lyrics(std::string_view text, std::string_view format, std::string_view translation, std::string_view romanization) {
         auto lines = format == "krc" ? july::parse_krc(text) : july::parse_timed_lrc(text);
         if (!translation.empty() && !lines.empty() && !july::has_translation(lines)) {
-            auto trans = july::parse_lyrics(translation);
+            auto trans = july::parse_timed_lrc(translation);
             for (auto &line : trans) {
                 line.translation = std::move(line.text);
             }
             july::merge_lyric_aux(lines, trans);
         }
         if (!romanization.empty() && !lines.empty() && !july::has_romanization(lines)) {
-            auto roma = july::parse_lyrics(romanization);
+            auto roma = july::parse_timed_lrc(romanization);
             for (auto &line : roma) {
                 line.romanization = std::move(line.text);
             }

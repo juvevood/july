@@ -373,7 +373,9 @@ namespace july::audio {
         if (!previous.empty()) {
             pinned_hashes.erase(previous);
         }
-        pinned_hashes.insert(hash);
+        if (!hash.empty()) {
+            pinned_hashes.insert(hash);
+        }
     }
 
     bool Spool::is_hash_cached(std::string_view hash) {

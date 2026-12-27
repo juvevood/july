@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <atomic>
 #include <format>
 #include <string>
 #include <string_view>
@@ -477,4 +478,142 @@ TEST_CASE("subsonic library, playlists, starring, discovery, and artist fallback
     auto sim = test::run(loop, provider.similar("s1"));
     REQUIRE(sim);
     CHECK(sim->size() == 1);
+}
+
+TEST_CASE("subsonic liked songs and playlists derive cover art from first track with coverArt") {
+    using namespace july;
+    test::Server server([](std::string_view req) {
+        if (req.starts_with("GET /rest/ping.view?")) {
+            return test::ok(R"({"subsonic-response":{"status":"ok","version":"1.16.1"}})");
+        }
+        if (req.starts_with("GET /rest/getPlaylists.view?")) {
+            return test::ok(R"({"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                {"id":"pl1","name":"No Cover List","owner":"alice","songCount":2}
+            ]}}})");
+        }
+        if (req.starts_with("GET /rest/getStarred2.view?")) {
+            return test::ok(R"({"subsonic-response":{"status":"ok","starred2":{"song":[
+                {"id":"s1","title":"No Art","artist":"Alpha","duration":180},
+                {"id":"s2","title":"Has Art","artist":"Beta","coverArt":"cov_star","duration":200}
+            ]}}})");
+        }
+        if (req.starts_with("GET /rest/getPlaylist.view?")) {
+            return test::ok(R"({"subsonic-response":{"status":"ok","playlist":{"id":"pl1","name":"No Cover List","owner":"alice","songCount":2,"entry":[
+                {"id":"s1","title":"No Art","artist":"Alpha","duration":180},
+                {"id":"s3","title":"Has Art","artist":"Gamma","coverArt":"cov_pl","duration":210}
+            ]}}})");
+        }
+        return test::ok(R"({"subsonic-response":{"status":"failed","error":{"code":70,"message":"not found"}}})");
+    });
+
+    Loop loop;
+    net::Http http;
+    subsonic::Subsonic provider(loop, http, "nas");
+    REQUIRE(test::run(loop, provider.import_session(std::format(R"({{"url":"{}","username":"alice","password":"pw"}})", server.url()))));
+
+    auto lib = test::run(loop, provider.user_playlists("alice"));
+    REQUIRE(lib);
+    CHECK(lib->first.cover == "subsonic://nas/cov_star");
+    REQUIRE(lib->second.size() == 1);
+
+    auto liked = test::run(loop, provider.playlist(lib->first));
+    REQUIRE(liked);
+    CHECK(liked->cover == "subsonic://nas/cov_star");
+
+    auto pl = test::run(loop, provider.playlist(lib->second.front()));
+    REQUIRE(pl);
+    CHECK(pl->cover == "subsonic://nas/cov_pl");
+}
+
+TEST_CASE("subsonic guards stream auth across logout and session change, parses recordLabels, and syncs playlist privacy") {
+    using namespace july;
+    std::atomic<int> get_song_calls = 0;
+    std::atomic<int> update_calls = 0;
+    std::atomic<bool> logout_in_flight = false;
+    std::string last_update;
+    Loop loop;
+    net::Http http;
+    subsonic::Subsonic provider(loop, http, "nas");
+
+    test::Server server([&](std::string_view req) {
+        if (req.starts_with("GET /rest/ping.view?")) {
+            return test::ok(R"({"subsonic-response":{"status":"ok","version":"1.16.1","openSubsonic":true}})");
+        }
+        if (req.starts_with("GET /rest/getSong.view?")) {
+            ++get_song_calls;
+            if (logout_in_flight.exchange(false)) {
+                loop.post([&] {
+                    spawn(provider.logout());
+                });
+            }
+            const auto id = query_param(req, "id");
+            if (id == "s-obj") {
+                return test::ok(R"({"subsonic-response":{"status":"ok","song":{
+                    "id":"s-obj","title":"Track","recordLabels":[{"name":"Warp"},{"name":""},{"name":"Ninja Tune"}]
+                }}})");
+            }
+            return test::ok(R"({"subsonic-response":{"status":"ok","song":{
+                "id":"s-str","title":"Track","recordLabels":["Sub Pop","Matador"]
+            }}})");
+        }
+        if (req.starts_with("GET /rest/createPlaylist.view?")) {
+            const auto name = query_param(req, "name");
+            if (name == "Public Mix") {
+                return test::ok(R"({"subsonic-response":{"status":"ok","playlist":{"id":"pl-pub","name":"Public Mix","owner":"alice","public":false}}})");
+            }
+            if (name == "Secret Mix") {
+                return test::ok(R"({"subsonic-response":{"status":"ok","playlist":{"id":"pl-priv","name":"Secret Mix","owner":"alice","public":true}}})");
+            }
+            return test::ok(R"({"subsonic-response":{"status":"ok","playlist":{"id":"pl-same","name":"Already Public","owner":"alice","public":true}}})");
+        }
+        if (req.starts_with("GET /rest/updatePlaylist.view?")) {
+            ++update_calls;
+            last_update = std::string(req);
+            return test::ok(R"({"subsonic-response":{"status":"ok"}})");
+        }
+        return test::ok(R"({"subsonic-response":{"status":"failed","error":{"code":70,"message":"not found"}}})");
+    });
+
+    REQUIRE(test::run(loop, provider.import_session(std::format(R"({{"url":"{}","username":"alice","password":"pw"}})", server.url()))));
+
+    // OpenSubsonic recordLabels array of objects and fallback string array.
+    auto obj_credits = test::run(loop, provider.song_credits(Track{.id = "s-obj", .source = Source::subsonic, .instance = "nas"}));
+    REQUIRE(obj_credits);
+    REQUIRE(obj_credits->entries.size() == 1);
+    CHECK(obj_credits->entries[0] == std::pair<std::string, std::string>{"Label", "Warp / Ninja Tune"});
+
+    auto str_credits = test::run(loop, provider.song_credits(Track{.id = "s-str", .source = Source::subsonic, .instance = "nas"}));
+    REQUIRE(str_credits);
+    REQUIRE(str_credits->entries.size() == 1);
+    CHECK(str_credits->entries[0] == std::pair<std::string, std::string>{"Label", "Sub Pop / Matador"});
+
+    // create_playlist reconciles public/private mismatch and updates card.hidden.
+    auto pub = test::run(loop, provider.create_playlist("Public Mix", false));
+    REQUIRE(pub);
+    CHECK(pub->hidden == std::optional<bool>{false});
+    CHECK(update_calls == 1);
+    CHECK(query_param(last_update, "public") == "true");
+
+    auto priv = test::run(loop, provider.create_playlist("Secret Mix", true));
+    REQUIRE(priv);
+    CHECK(priv->hidden == std::optional<bool>{true});
+    CHECK(update_calls == 2);
+    CHECK(query_param(last_update, "public") == "false");
+
+    auto same = test::run(loop, provider.create_playlist("Already Public", false));
+    REQUIRE(same);
+    CHECK(same->hidden == std::optional<bool>{false});
+    CHECK(update_calls == 2);
+
+    // Session change mid-getSong aborts stream() instead of returning a URL signed with stale credentials.
+    logout_in_flight = true;
+    auto stale_stream = test::run(loop, provider.stream(Track{.id = "s-obj", .source = Source::subsonic, .instance = "nas"}, Quality::lossless));
+    CHECK_FALSE(stale_stream);
+    CHECK_FALSE(provider.logged_in());
+
+    // Calling stream() while logged out (url kept, secrets cleared) fails up front without hitting getSong.
+    const int calls_after_logout = get_song_calls.load();
+    auto unauth_stream = test::run(loop, provider.stream(Track{.id = "s-obj", .source = Source::subsonic, .instance = "nas"}, Quality::lossless));
+    CHECK_FALSE(unauth_stream);
+    CHECK(get_song_calls == calls_after_logout);
 }
