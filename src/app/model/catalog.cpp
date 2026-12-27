@@ -397,7 +397,7 @@ namespace july {
         spawn(load_radio(std::move(source)));
     }
 
-    Task<void> Library::load_radio(SourceKey source) {
+    Task<void> Library::load_radio(SourceKey source, bool prefetch) {
         Shelf &lib = shelf(source);
         const uint64_t gen = ++lib.radio_gen;
         lib.radio_loading = true;
@@ -416,7 +416,9 @@ namespace july {
         const bool pending = std::exchange(lib.radio_pending, false);
         const size_t before = lib.radio.size();
         if (r) {
-            env_.prefetch(*r);
+            if (prefetch) {
+                env_.prefetch(*r);
+            }
             lib.radio.append_range(std::views::as_rvalue(*r));
         } else {
             lib.radio_error = r.error();
