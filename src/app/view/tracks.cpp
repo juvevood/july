@@ -1194,6 +1194,15 @@ namespace july {
             shell_.dialogs.song_info(ui, *song);
         });
         if (playback_.is_current(track)) {
+            if (shell_.can_switch_quality(&track)) {
+                const std::string_view cur_lvl = playback_.level();
+                std::string label = cur_lvl.empty() ? std::string(july::tr("Audio quality")) : std::format("{} ({})", july::tr("Audio quality"), quality_name(cur_lvl));
+                items.push_back({"headphones", std::move(label),
+                                 [this, &ui, x, y] {
+                                     shell_.open_quality_menu(ui, x, y);
+                                 },
+                                 false, true});
+            }
             add("captions", "Switch lyrics", [this, &ui, song] {
                 shell_.dialogs.lyric_candidates(ui, *song);
             });
