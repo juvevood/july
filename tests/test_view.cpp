@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 
 #include "app/view/tray_menu.hpp"
 #include "async.hpp"
@@ -5050,18 +5051,42 @@ TEST_CASE("player bar quality switcher stays visible across widths, sleep timer,
     // 3. Stage with BOTH comments and secondary lyrics present across narrow, breakpoint, default, and wide widths.
     scene.shell.playback.cancel_sleep_timer();
     scene.shell.stage.show(true);
-    auto has_bar_icon = [](std::span<const ui::Painter::Run> runs, float h, std::string_view name) {
+    auto has_stage_icon = [](std::span<const ui::Painter::Run> runs, std::string_view name) {
         return std::ranges::any_of(runs, [&](const ui::Painter::Run &run) {
-            return run.icon && run.text == name && run.box.y >= h - PlayerBar::height;
+            return run.icon && run.text == name;
         });
     };
-    for (auto [w, h] : std::array<std::pair<float, float>, 4>{{{1180.f, 760.f}, {1920.f, 1080.f}, {900.f, 760.f}, {720.f, 600.f}}}) {
+    for (auto [w, h, wide] : std::array<std::tuple<float, float, bool>, 4>{{{1180.f, 760.f, true}, {1920.f, 1080.f, true}, {900.f, 760.f, false}, {720.f, 600.f, false}}}) {
         CAPTURE(w);
         scene.draw(w, h);
         const auto runs = scene.draw(w, h);
-        CHECK(has_bar_icon(runs, h, "message-square"));
-        CHECK(has_bar_icon(runs, h, "languages"));
-        CHECK(find_bar_quality(runs, w, h) != nullptr);
+        CHECK(has_stage_icon(runs, "message-square") == wide);
+        CHECK(has_stage_icon(runs, "languages") == wide);
+        CHECK(has_stage_icon(runs, "audio-lines") == wide);
+        if (wide) {
+            const ui::Painter::Run *previous = nullptr, *next = nullptr;
+            float tools_left = std::numeric_limits<float>::max(), tools_right = std::numeric_limits<float>::lowest();
+            for (const auto &run : runs) {
+                if (!run.icon) {
+                    continue;
+                }
+                if (run.text == "skip-back-fill") {
+                    previous = &run;
+                } else if (run.text == "skip-forward-fill") {
+                    next = &run;
+                } else if (run.text == "audio-lines" || run.text == "list-music" || run.text == "repeat" || run.text == "repeat-1" || run.text == "shuffle" ||
+                           run.text == "message-square" || run.text == "languages" || run.text == "captions" || run.text == "volume-1" || run.text == "volume-2" ||
+                           run.text == "volume-x") {
+                    tools_left = std::min(tools_left, run.box.x);
+                    tools_right = std::max(tools_right, run.box.right());
+                }
+            }
+            REQUIRE(previous != nullptr);
+            REQUIRE(next != nullptr);
+            const float transport_center = (previous->box.x + previous->box.right() + next->box.x + next->box.right()) * 0.25f;
+            const float tools_center = (tools_left + tools_right) * 0.5f;
+            CHECK(std::abs(tools_center - transport_center) < 8.f);
+        }
     }
 
     // 4. Audio Info modal quality picker on Stage opens the quality menu and writes the selected tier.

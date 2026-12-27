@@ -503,8 +503,8 @@ namespace july {
                                                                       : !liked.cover.empty()       ? std::string_view(liked.cover)
                                                                       : list                       ? first_track_cover(list->tracks)
                                                                                                    : std::string_view{};
-                                       shell_.toggle_comments(liked.source, Subject::playlist, liked.thread.empty() ? liked.id : liked.thread,
-                                                              std::string(july::tr("Liked songs")), std::string(cover));
+                                       shell_.toggle_comments(liked.source, Subject::playlist, liked.thread.empty() ? liked.id : liked.thread, std::string(july::tr("Liked songs")),
+                                                              std::string(cover));
                                    },
                                    active ? ui::ButtonKind::tonal : ui::ButtonKind::secondary});
             }

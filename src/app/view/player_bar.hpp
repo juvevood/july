@@ -30,7 +30,7 @@ namespace july {
         : Part(shell) {}
 
         // stage: how far the now-playing stage is up; chrome: visibility factor (fades during fullscreen idle).
-        void draw(ui::Ui &ui, ui::Rect strip, float stage, float chrome = 1.f);
+        void draw(ui::Ui &ui, ui::Rect strip, float stage, float stage_wide, float chrome = 1.f);
         void draw_integrated(ui::Ui &ui, ui::Rect strip, float chrome = 1.f);
         // Display name of the active stream's granted quality tier, or the configured tier before a stream loads.
         std::string_view quality_label() const;

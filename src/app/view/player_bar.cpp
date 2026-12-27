@@ -50,7 +50,7 @@ namespace july {
         return l;
     }
 
-    void PlayerBar::draw(ui::Ui &ui, Rect strip, float stage, float chrome) {
+    void PlayerBar::draw(ui::Ui &ui, Rect strip, float stage, float stage_wide, float chrome) {
         auto &p = ui.painter();
         const auto &t = ui.theme();
         const Layout l = layout(strip);
@@ -68,7 +68,7 @@ namespace july {
         const Rect centre = ui::center(l.centre, std::min(std::max(120.f, l.centre.w - 16.f), 600.f), l.centre.h);
         transport(ui, shell_.stage.transport_rect({centre.x, l.card.y + 8, centre.w, 36}, stage));
         string(ui, {centre.x, l.card.y + 46, centre.w, 20}, l.card.y - 6, stage);
-        if (!shell_.compact() && l.card.w >= 1200.f) {
+        if (stage < 0.7f || stage_wide >= 0.72f) {
             tools(ui, l.tools, stage);
         }
     }
@@ -83,8 +83,8 @@ namespace july {
         constexpr float row = 34.f, gap = 8.f;
         string(ui, {body.x, body.y, body.w, 22.f}, body.y - 6, 1.f);
         transport(ui, {body.x, body.y + row, body.w, 36.f});
-        const float tools_w = std::min(body.w, 220.f);
-        tools(ui, {body.x + (body.w - tools_w) * 0.5f - 10.f, body.y + row * 2 + gap, tools_w, 34.f}, 1.f, true);
+        const float tools_w = std::min(body.w, 280.f);
+        tools(ui, {body.x + (body.w - tools_w) * 0.5f, body.y + row * 2 + gap, tools_w, 34.f}, 1.f, true);
     }
 
     void PlayerBar::open_sleep_menu(ui::Ui &ui, Rect anchor) {
@@ -627,7 +627,15 @@ namespace july {
         const float btn = std::lerp(28.f, 32.f, vol_k);
         const float step = compact_override ? 40.f : std::lerp(30.f, 34.f, vol_k);
         const float group_gap = compact_override ? 14.f : std::lerp(8.f, 12.f, vol_k);
-        const Rect slider{r.right() - slider_w, cy - 10, slider_w, 20};
+        float tools_right = r.right();
+        if (compact_override) {
+            const float slots = step * (3.f * keep + comment_present * keep + aux_present + sleep_present * keep);
+            const float without_quality = 2.f * btn + group_gap + std::max(0.f, slots - step);
+            const float with_quality = without_quality + step;
+            const bool quality_fits = has_quality && keep > 0.5f && r.w >= with_quality;
+            tools_right = r.x + (r.w + (quality_fits ? with_quality : without_quality)) * 0.5f;
+        }
+        const Rect slider{tools_right - slider_w, cy - 10, slider_w, 20};
         float volume = playback_.volume();
         if (slider_w > 8) {
             Fade fade(p, vol_k);
