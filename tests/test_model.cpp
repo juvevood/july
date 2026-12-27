@@ -2647,7 +2647,7 @@ TEST_CASE("Playback track switches isolate previous position, transport state, a
         if (delay_stream) {
             co_await gate;
         }
-        co_return Stream{.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3"};
+        co_return Stream{.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3"};
     };
     rig.service.on_lyrics = [](Track t) -> Task<Result<std::vector<LyricLine>>> {
         co_return std::vector<LyricLine>{{.time = 1.0, .text = "Lyric " + t.id}};
@@ -2884,7 +2884,7 @@ TEST_CASE("Playback track switches isolate previous position, transport state, a
 }
 
 TEST_CASE("Playback retries once on HTTP 403 stream failure and releases spool when retries are exhausted") {
-    std::ifstream input(LYREN_TEST_DATA "/tone.opus", std::ios::binary);
+    std::ifstream input(JULY_TEST_DATA "/tone.opus", std::ios::binary);
     const std::string opus{std::istreambuf_iterator<char>(input), {}};
     REQUIRE(opus.size() > 1024);
 

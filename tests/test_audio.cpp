@@ -1011,7 +1011,7 @@ TEST_CASE("Player gapless splicing transitions cleanly, cancels on clear_next, a
         player.on_gapless_advance = [&] {
             ++advances;
         };
-        player.open_file(LYREN_TEST_DATA "/tone.flac", true);
+        player.open_file(JULY_TEST_DATA "/tone.flac", true);
         REQUIRE(run_until([&] {
             return player.state() == Player::State::playing || player.state() == Player::State::failed;
         }));
