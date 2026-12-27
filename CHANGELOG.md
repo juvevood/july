@@ -14,6 +14,13 @@
 * Apply configured sung and unsung lyric colors consistently in previews and lyric views.
 * Strengthen cover-derived color adaptation in the lyric-stage background.
 
+## [0.1.21](https://github.com/juvevood/july/compare/v0.1.20...v0.1.21) (2026-12-27)
+
+
+### Features
+
+* upstream integration ([7bd3fd1](https://github.com/juvevood/july/commit/7bd3fd100e0f50588c914edfd5487b3366833a04))
+
 ## [0.1.20](https://github.com/juvevood/july/compare/v0.1.19...v0.1.20) (2026-12-26)
 
 
