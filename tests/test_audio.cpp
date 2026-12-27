@@ -1019,7 +1019,7 @@ TEST_CASE("Player gapless splicing transitions cleanly, cancels on clear_next, a
             return;
         }
         REQUIRE(player.state() == Player::State::playing);
-        player.queue_next({.spool = Spool::file(LYREN_TEST_DATA "/tone.flac"), .gain = 1.f});
+        player.queue_next({.spool = Spool::file(JULY_TEST_DATA "/tone.flac"), .gain = 1.f});
         const auto wait_splice = loop.after(std::chrono::milliseconds(400), [&] {
             loop.quit();
         });

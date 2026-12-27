@@ -41,8 +41,12 @@ namespace july {
         };
         player_.on_seeked = [this](double at) {
             last_pos_ = at;
+            const double song_at = timeline().to_song(at);
             if (mpris_) {
-                mpris_->seeked(timeline().to_song(at));
+                mpris_->seeked(song_at);
+            }
+            if (on_seeked) {
+                on_seeked(song_at);
             }
         };
         player_.on_gapless_advance = [this] {
