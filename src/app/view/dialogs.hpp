@@ -11,6 +11,8 @@
 
 namespace july {
 
+    struct ImportEntry;
+
     // Modal dialogs and menus for playlists, sleep timer, local library folders, images, track info, and matching.
     class Dialogs : public Part {
     public:

@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -9,40 +10,49 @@
 #include <vector>
 
 #include "app/env.hpp"
-#include "app/images.hpp"
-#include "app/model/accounts.hpp"
-#include "app/model/browser.hpp"
-#include "app/model/comments.hpp"
-#include "app/model/library.hpp"
-#include "app/model/local_playlists.hpp"
-#include "app/model/pins.hpp"
-#include "app/model/playback.hpp"
-#include "app/model/social.hpp"
-#include "app/model/updates.hpp"
 #include "app/state.hpp"
-#include "app/store.hpp"
-#include "app/view/account_dialog.hpp"
-#include "app/view/chrome.hpp"
-#include "app/view/comments_view.hpp"
-#include "app/view/desktop.hpp"
-#include "app/view/dialogs.hpp"
-#include "app/view/feed.hpp"
-#include "app/view/pages.hpp"
-#include "app/view/player_bar.hpp"
-#include "app/view/profile.hpp"
-#include "app/view/settings.hpp"
-#include "app/view/side_panel.hpp"
-#include "app/view/stage.hpp"
-#include "app/view/tracks.hpp"
-#include "audio/player.hpp"
-#include "local/local.hpp"
-#include "sys/bus.hpp"
-#include "sys/portal_shortcuts.hpp"
 #include "ui/layout.hpp"
 #include "ui/shortcuts.hpp"
 #include "ui/ui.hpp"
 
+namespace july::audio {
+    class Player;
+}
+
+namespace july::local {
+    class LocalProvider;
+}
+
 namespace july {
+
+    enum class Page : uint8_t;
+    class Bus;
+    class GlobalShortcuts;
+    class GnomeExtension;
+    class Images;
+    class Pins;
+    class Playback;
+    class Library;
+    class Social;
+    class Comments;
+    class Browser;
+    class Accounts;
+    class LocalPlaylists;
+    class Updates;
+
+    class Chrome;
+    class Pages;
+    class Tracks;
+    class Dialogs;
+    class AccountDialog;
+    class SettingsPage;
+    class ProfileView;
+    class PostFeed;
+    class SidePanel;
+    class CommentsView;
+    class PlayerBar;
+    class Stage;
+    class DesktopLyrics;
 
     struct WindowActions {
         std::move_only_function<void(bool)> set_fullscreen;
@@ -172,31 +182,42 @@ namespace july {
         ShortcutMap shortcuts = ShortcutMap::from(env.config.shortcuts);
         ui::ThemeEnv theme_env;
         Images &images;
-        Pins pins;
-        Playback playback;
-        Library library;
-        Social social;
-        Comments comments;
-        Browser browser;
-        Accounts accounts;
-        LocalPlaylists local_playlists;
-        Updates updates;
+
+    private:
+        struct Models;
+        struct Parts;
+        std::unique_ptr<Models> models_;
+
+    public:
+        Pins &pins;
+        Playback &playback;
+        Library &library;
+        Social &social;
+        Comments &comments;
+        Browser &browser;
+        Accounts &accounts;
+        LocalPlaylists &local_playlists;
+        Updates &updates;
         local::LocalProvider *local = nullptr;
         GlobalShortcuts *global_shortcuts = nullptr;
 
-        Chrome chrome;
-        Pages pages;
-        Tracks tracks;
-        Dialogs dialogs;
-        AccountDialog account;
-        SettingsPage settings;
-        ProfileView profile;
-        PostFeed feed;
-        SidePanel panel;
-        CommentsView comments_view;
-        PlayerBar bar;
-        Stage stage;
-        DesktopLyrics desktop;
+    private:
+        std::unique_ptr<Parts> parts_;
+
+    public:
+        Chrome &chrome;
+        Pages &pages;
+        Tracks &tracks;
+        Dialogs &dialogs;
+        AccountDialog &account;
+        SettingsPage &settings;
+        ProfileView &profile;
+        PostFeed &feed;
+        SidePanel &panel;
+        CommentsView &comments_view;
+        PlayerBar &bar;
+        Stage &stage;
+        DesktopLyrics &desktop;
 
     private:
         void sync_frame(ui::Ui &ui);
@@ -226,7 +247,7 @@ namespace july {
         float side_w_ = 220.f;
         bool recording_shortcut_ = false;
         uint64_t visit_ = 0; // the page visit on show last frame
-        Page last_page_ = Page::recommend;
+        Page last_page_{};
         float page_alpha_ = 1.f;
         float page_dx_ = 0.f;
         Loop::TimerId save_timer_ = 0;

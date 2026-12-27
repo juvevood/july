@@ -39,13 +39,12 @@ endif()
 # Host system libraries via pkg-config (giflib does not ship a .pc file).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDBUS REQUIRED IMPORTED_TARGET libsystemd)
+pkg_check_modules(CORE REQUIRED IMPORTED_TARGET libcrypto zlib)
 pkg_check_modules(
   MEDIA
   REQUIRED
   IMPORTED_TARGET
   libcurl
-  libcrypto
-  zlib
   libmpg123
   flac
   ogg

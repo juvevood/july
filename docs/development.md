@@ -122,16 +122,17 @@ git config core.hooksPath .githooks
 
 | 目录 | 构建目标 | 职责 |
 |---|---|---|
-| [src/core/](../src/core/) | `july_base` | 事件循环、C++26 协程调度、加密、编码转换、国际化与基础类型 |
-| [src/net/](../src/net/) | `july_base` | 基于 `libcurl` 的异步 HTTP 请求与渐进式下载 |
-| [src/audio/](../src/audio/) | `july_base` | 环形缓冲、6 种原生解码器、10 段 EQ、变调倍速与 PipeWire 输出 |
-| [src/media/](../src/media/) | `july_base` | 统一音乐数据模型、`Provider` 平台契约与多格式歌词解析 |
-| [src/ncm/](../src/ncm/) [src/qq/](../src/qq/) [src/qishui/](../src/qishui/) [src/kugou/](../src/kugou/) [src/bodian/](../src/bodian/) [src/bili/](../src/bili/) | `july_base` | 网易云、QQ、汽水、酷狗、波点与哔哩哔哩适配器 |
+| [src/core/](../src/core/) | `july_core` | 事件循环、C++26 协程调度、加密、编码转换、国际化与基础类型 |
+| [src/net/](../src/net/) | `july_media` | 基于 `libcurl` 的异步 HTTP 请求与渐进式下载 |
+| [src/audio/](../src/audio/) | `july_media` | 环形缓冲、6 种原生解码器、10 段 EQ、变调倍速与 PipeWire 输出 |
+| [src/media/](../src/media/) | `july_media` | 统一音乐数据模型、`Provider` 平台契约与多格式歌词解析 |
+| [src/ncm/](../src/ncm/) [src/qq/](../src/qq/) [src/qishui/](../src/qishui/) [src/kugou/](../src/kugou/) [src/bodian/](../src/bodian/) [src/subsonic/](../src/subsonic/) | `july_providers` | 网易云、QQ、汽水、酷狗、波点与 OpenSubsonic 平台适配器 |
 | [src/wl/](../src/wl/) | `july_ui` | Wayland 客户端窗口、指针 / 键盘 / 输入法与 `wlr-layer-shell` 表面 |
 | [src/gfx/](../src/gfx/) | `july_ui` | Vulkan 渲染上下文、自研着色器管线与多格式图像解码 |
 | [src/text/](../src/text/) | `july_ui` | Fontconfig 字体管理、HarfBuzz 整形、字形图集与 `nanosvg` 图标栅格化 |
 | [src/ui/](../src/ui/) | `july_ui` | 即时模式组件、明暗主题系统、动效曲线与快捷键管理 |
-| [src/sys/](../src/sys/) | `july_model` | TOML 配置、`systemd` 加密凭据、MPRIS、托盘与全局快捷键 |
+| [src/sys/](../src/sys/) | `july_core` / `july_model` | TOML 配置、`systemd` 加密凭据 (`july_core`) 与 MPRIS、`july.Lyrics`、托盘、全局快捷键 (`july_model`) |
+| [contrib/gnome-shell/](../contrib/gnome-shell/) | — | GNOME Shell 45 – 50 桌面歌词扩展 (消费 `july.Lyrics` 与 MPRIS) |
 | [src/local/](../src/local/) | `july_model` | 本地音乐库扫描、`TagLib` 标签提取与 `inotify` 目录监听 |
 | [src/app/](../src/app/) | `july_lib` | 应用装配、图片工作池缓存、脚本回放与状态持久化 |
 | [src/app/model/](../src/app/model/) | `july_model` | 播放、跨平台匹配、本地歌单、离线固定、曲库、评论与社交状态机 |
