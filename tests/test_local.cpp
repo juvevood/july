@@ -20,7 +20,7 @@
 #include "sys/paths.hpp"
 #include "temp_dir.hpp"
 
-using namespace lyren;
+using namespace july;
 using test::LibraryService;
 using test::make_track;
 using test::ModelRig;
@@ -59,7 +59,7 @@ TEST_CASE("LocalPlaylists persist mixed-platform playlists and roundtrip M3U8, J
     CHECK(list[1].id == "n1");
     CHECK(list[2].id == "q2");
 
-    // M3U8 roundtrip preserves exact Lyren track metadata.
+    // M3U8 roundtrip preserves exact july track metadata.
     const std::string m3u8 = export_playlist_m3u8("Road Trip", list);
     const auto parsed_m3u8 = parse_playlist_import(m3u8);
     CHECK(parsed_m3u8.name == "Road Trip");
@@ -167,8 +167,8 @@ TEST_CASE("local playlists keep distinct instance and track IDs when appending o
 
 TEST_CASE("LocalProvider scans local audio files with TagLib, caches in SQLite, and loads sibling LRC") {
     test::TempDir dir;
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.flac", dir.path / "Demo Song.flac");
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.mp3", dir.path / "Second.mp3");
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.flac", dir.path / "Demo Song.flac");
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.mp3", dir.path / "Second.mp3");
     {
         std::ofstream lrc(dir.path / "Demo Song.lrc");
         lrc << "[00:00.50]Hello local world\n";
@@ -217,8 +217,8 @@ TEST_CASE("LocalProvider scans local audio files with TagLib, caches in SQLite, 
 
     test::TempDir external;
     const auto guest = external.path / "Guest.flac";
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.flac", guest);
-    std::filesystem::copy_file(LYREN_TEST_DATA "/cover.webp", external.path / "Cover.webp");
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.flac", guest);
+    std::filesystem::copy_file(JULY_TEST_DATA "/cover.webp", external.path / "Cover.webp");
     const auto mixed = test::run(loop, provider.resolve_paths({mp3.string(), guest.string(), mp3.string(), single->id}));
     REQUIRE(mixed.size() == 3);
     CHECK(mixed[0].id == mp3.string());
@@ -289,9 +289,9 @@ TEST_CASE("Tagged local tracks and control characters survive state, SQLite play
     const auto flac_a = dir.path / "Midnight.flac";
     const auto flac_b = dir.path / "SplitA.flac";
     const auto flac_c = dir.path / "SplitB.flac";
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.flac", flac_a);
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.flac", flac_b);
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.flac", flac_c);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.flac", flac_a);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.flac", flac_b);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.flac", flac_c);
 
     auto write_tags = [](const std::filesystem::path &path, const char *title, const char *artist, const char *album) {
         TagLib::FileRef ref(path.c_str());
@@ -391,8 +391,8 @@ TEST_CASE("file_uri and expand_user_path distinguish literal percent from percen
     std::filesystem::create_directory(sub);
     const auto literal = sub / "Live%231.flac";
     const auto hash = sub / "Live#1.flac";
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.flac", literal);
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.flac", hash);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.flac", literal);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.flac", hash);
     std::ofstream(sub / "cover.jpg").put('x');
 
     const std::string literal_uri = paths::file_uri(literal);
@@ -424,9 +424,9 @@ TEST_CASE("LocalProvider reads ReplayGain/R128 tags into Stream and auto-rescans
     const auto flac_track = album_dir / "track_rg.flac";
     const auto flac_album = dir.path / "album_rg.flac";
     const auto opus_r128 = dir.path / "r128.opus";
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.flac", flac_track);
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.flac", flac_album);
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.opus", opus_r128);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.flac", flac_track);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.flac", flac_album);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.opus", opus_r128);
 
     {
         TagLib::FileRef f(flac_track.c_str());
@@ -505,7 +505,7 @@ TEST_CASE("LocalProvider reads ReplayGain/R128 tags into Stream and auto-rescans
     const auto sub = dir.path / "New Album";
     std::filesystem::create_directory(sub);
     const auto added = sub / "Fresh.opus";
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.opus", added);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.opus", added);
     REQUIRE(wait_change());
     CHECK(provider.all_tracks().size() == 4);
 
@@ -529,7 +529,7 @@ TEST_CASE("LocalProvider reads ReplayGain/R128 tags into Stream and auto-rescans
     // Removing and later recreating a watched root folder automatically recovers inotify via ancestor watch.
     const auto root_dir = dir.path / "removable_root";
     std::filesystem::create_directory(root_dir);
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.opus", root_dir / "one.opus");
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.opus", root_dir / "one.opus");
     provider.set_folders({root_dir.string()});
     REQUIRE(wait_change());
     REQUIRE(provider.all_tracks().size() == 1);
@@ -539,7 +539,7 @@ TEST_CASE("LocalProvider reads ReplayGain/R128 tags into Stream and auto-rescans
     CHECK(provider.all_tracks().empty());
 
     std::filesystem::create_directory(root_dir);
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.opus", root_dir / "two.opus");
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.opus", root_dir / "two.opus");
     REQUIRE(wait_change());
     REQUIRE(provider.all_tracks().size() == 1);
     CHECK(provider.all_tracks().front().id == (root_dir / "two.opus").string());

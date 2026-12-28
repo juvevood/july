@@ -9,7 +9,7 @@
 
 #include "core/time.hpp"
 
-namespace lyren::qq {
+namespace july::qq {
 
     using namespace detail;
 
@@ -663,7 +663,7 @@ namespace lyren::qq {
                         }
                     }
                     if (!facts.empty()) {
-                        out.emplace_back(lyren::tr("Basic information"), std::move(facts));
+                        out.emplace_back(july::tr("Basic information"), std::move(facts));
                     }
                 }
                 return out;
@@ -682,7 +682,7 @@ namespace lyren::qq {
     Result<CommentPage> parse_comments(const Reply &reply, bool replies) {
         return parse_data<QComments>(reply).and_then([&](auto d) -> Result<CommentPage> {
             if (d.SubCode != 0) {
-                return std::unexpected(lyren::trf("QQ Music comments failed ({})", d.SubCode));
+                return std::unexpected(july::trf("QQ Music comments failed ({})", d.SubCode));
             }
             CommentPage out;
             if (!d.CommentList) {
@@ -760,7 +760,7 @@ namespace lyren::qq {
                 return std::unexpected("Sign in to QQ Music and try again");
             }
             if (r.req_0->code != 0) {
-                return std::unexpected(lyren::trf("QQ Music comment operation failed ({})", r.req_0->code));
+                return std::unexpected(july::trf("QQ Music comment operation failed ({})", r.req_0->code));
             }
             return {};
         });
@@ -778,7 +778,7 @@ namespace lyren::qq {
                 return std::unexpected("Complete verification in QQ Music before commenting");
             }
             if (d.SubCode != 0) {
-                return std::unexpected(d.Msg && !d.Msg->empty() ? *d.Msg : lyren::trf("QQ Music comment operation failed ({})", d.SubCode));
+                return std::unexpected(d.Msg && !d.Msg->empty() ? *d.Msg : july::trf("QQ Music comment operation failed ({})", d.SubCode));
             }
             return d;
         });
@@ -812,4 +812,4 @@ namespace lyren::qq {
         co_return parse_comment_delete(co_await client.call({{"music.globalComment.CommentWriteServer", "DelComment", std::move(param)}}, Comm::app, net::Retry::never));
     }
 
-} // namespace lyren::qq
+} // namespace july::qq

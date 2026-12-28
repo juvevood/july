@@ -11,7 +11,7 @@
 #include "core/log.hpp"
 #include "ncm/netease.hpp"
 
-namespace lyren::ncm::detail {
+namespace july::ncm::detail {
 
     using Str = std::optional<std::string>;
     using Strs = std::optional<std::vector<std::string>>;
@@ -117,4 +117,4 @@ namespace lyren::ncm::detail {
     Person person(const NUser &u);
     Task<Result<std::vector<NSong>>> song_details(Client &client, std::span<const NTrackId> ids);
 
-} // namespace lyren::ncm::detail
+} // namespace july::ncm::detail

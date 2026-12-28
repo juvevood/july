@@ -14,7 +14,7 @@
 #include "core/log.hpp"
 #include "qq/qq.hpp"
 
-namespace lyren::qq::detail {
+namespace july::qq::detail {
 
     using Str = std::optional<std::string>;
     template <class T>
@@ -119,7 +119,7 @@ namespace lyren::qq::detail {
             return std::unexpected("Sign in to QQ Music and try again");
         }
         if (p->code != 0) {
-            return std::unexpected(lyren::trf("QQ Music request failed ({})", p->code));
+            return std::unexpected(july::trf("QQ Music request failed ({})", p->code));
         }
         if (!p->data) {
             return std::unexpected("QQ Music returned no data");
@@ -154,4 +154,4 @@ namespace lyren::qq::detail {
     Card album_card(std::string mid, std::string title, std::string_view date, int count);
     Result<uint64_t> directory_id(std::string_view id);
 
-} // namespace lyren::qq::detail
+} // namespace july::qq::detail

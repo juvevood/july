@@ -57,7 +57,7 @@ namespace july {
         void save(SavedStateView &to);
         void ensure_lyrics();
         void config_changed(const Config::Playback *previous);
-        // Preferred quality for a track from july.db, defaulting to highest available.
+        // Preferred quality for a track from july.db, falling back to config.playback.quality.
         Quality track_quality(const Track &track) const;
         // Persists and switches the active song's quality without interrupting playback while buffering.
         void set_track_quality(Quality quality);
@@ -359,6 +359,8 @@ namespace july {
         std::shared_ptr<audio::Spool> open_stream_spool(const Track &t, const Stream &s, bool pin = true);
         void update_available_qualities(Source source, const Stream &s, Quality requested, bool preserve_cap);
         void notify_quality_feedback(Source eff_source, Quality requested, bool switched);
+        void save_track_quality(const Track &track, Quality requested, std::optional<Quality> granted = std::nullopt);
+        void apply_default_quality();
         void record_recent(const Track &track);
         void publish(); // the state the media controls show
         void touch();   // published and saved

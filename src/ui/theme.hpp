@@ -11,7 +11,7 @@
 
 #include "text/style.hpp"
 
-namespace lyren {
+namespace july {
     struct Config;
 }
 

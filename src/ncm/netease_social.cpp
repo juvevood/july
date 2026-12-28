@@ -11,7 +11,7 @@
 #include "core/json.hpp"
 #include "core/time.hpp"
 
-namespace lyren::ncm {
+namespace july::ncm {
 
     using namespace detail;
 
@@ -646,4 +646,4 @@ namespace lyren::ncm {
         co_await client.call("/api/feedback/weblog", std::format(R"("logs":{})", glz::write_json(logs).value()), Api::clientlog, net::Retry::never);
     }
 
-} // namespace lyren::ncm
+} // namespace july::ncm

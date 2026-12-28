@@ -8,7 +8,7 @@
 #include "async.hpp"
 #include "service.hpp"
 
-namespace lyren::test {
+namespace july::test {
 
     struct LibraryService : Service {
         Account current_account{.id = "u1", .name = "Alice"};
@@ -83,4 +83,4 @@ namespace lyren::test {
         return {.id = std::move(id), .title = "Song", .artist = "Artist", .duration = 180};
     }
 
-} // namespace lyren::test
+} // namespace july::test
