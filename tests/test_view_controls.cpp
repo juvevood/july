@@ -32,7 +32,7 @@
 #include "sys/paths.hpp"
 #include "temp_dir.hpp"
 
-using namespace lyren;
+using namespace july;
 using test::drew;
 using test::overlaps;
 using test::Scene;
@@ -755,14 +755,14 @@ TEST_CASE("customizable shortcuts, single-key toggle, and CLI copy") {
     const auto sc_modal = scene.key(XKB_KEY_question);
     REQUIRE(scene.ui.modal_open());
     CHECK(drew(sc_modal, "Single-key shortcuts"));
-    CHECK(drew(sc_modal, "lyren --toggle"));
-    CHECK(drew(sc_modal, "lyren --lyrics"));
+    CHECK(drew(sc_modal, "july --toggle"));
+    CHECK(drew(sc_modal, "july --lyrics"));
 
-    const auto *cli_toggle = scene.find("lyren --toggle");
+    const auto *cli_toggle = scene.find("july --toggle");
     REQUIRE(cli_toggle != nullptr);
     scene.click(*cli_toggle);
     REQUIRE(scene.ui.copy.has_value());
-    CHECK(*scene.ui.copy == "lyren --toggle");
+    CHECK(*scene.ui.copy == "july --toggle");
     scene.ui.copy.reset();
 
     // Click Mute keycap ("M") -> enters "Press keys..." -> same-frame [Control_L, Esc] cancels recording WITHOUT closing the modal.
@@ -1833,7 +1833,7 @@ TEST_CASE("Settings displays version and update actions") {
 
     // Settings -> General displays current version, checks for updates, and opens the release page when available.
     test::Server server([](std::string_view) {
-        return std::string("HTTP/1.1 302 Found\r\nLocation: https://github.com/huxint/lyren/releases/tag/v99.0.0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return std::string("HTTP/1.1 302 Found\r\nLocation: https://github.com/juveood/july/releases/tag/v99.0.0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     });
     scene.shell.updates.set_endpoint(server.url() + "/releases/latest");
     scene.shell.browser.open(Page::settings);
@@ -1858,7 +1858,7 @@ TEST_CASE("Settings displays version and update actions") {
     REQUIRE(view_btn != nullptr);
     scene.click(*view_btn, 1180, 980);
     REQUIRE(scene.opened_urls.size() == 1);
-    CHECK(scene.opened_urls[0] == "https://github.com/huxint/lyren/releases/tag/v99.0.0");
+    CHECK(scene.opened_urls[0] == "https://github.com/juvevood/july/releases/tag/v99.0.0");
 }
 
 TEST_CASE("settings font picker modal stays valid after leaving settings releases font cache") {

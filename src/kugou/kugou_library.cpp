@@ -15,7 +15,7 @@
 #include "core/log.hpp"
 #include "core/time.hpp"
 
-namespace lyren::kugou {
+namespace july::kugou {
 
     using namespace detail;
 
@@ -1216,4 +1216,4 @@ namespace lyren::kugou {
         co_return co_await resolve_tracks(hashes);
     }
 
-} // namespace lyren::kugou
+} // namespace july::kugou

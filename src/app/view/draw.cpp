@@ -10,7 +10,7 @@
 #include "core/time.hpp"
 #include "core/utf8.hpp"
 
-namespace lyren {
+namespace july {
 
     SmallText<64> audio_spec_label(std::string_view codec, int bit_depth, uint32_t rate, int bitrate_kbps) {
         std::array<char, 16> upper{};
@@ -386,4 +386,4 @@ namespace lyren {
         p.rect(panel.inset(-3), {}, radius, color.with_alpha(visible * 0.3f), 1);
     }
 
-} // namespace lyren
+} // namespace july

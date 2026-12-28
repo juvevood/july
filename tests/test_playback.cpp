@@ -20,7 +20,7 @@
 #include "sys/paths.hpp"
 #include "temp_dir.hpp"
 
-using namespace lyren;
+using namespace july;
 using test::LibraryService;
 using test::make_track;
 using test::ModelRig;
@@ -710,9 +710,9 @@ TEST_CASE("Playback applies positive ReplayGain without peak and preserves runti
     ModelRig<> rig;
     rig.config.playback.normalize = true;
 
-    lyren::test::TempDir dir;
+    july::test::TempDir dir;
     const auto opus_pos = dir.path / "quiet.opus";
-    std::filesystem::copy_file(LYREN_TEST_DATA "/tone.opus", opus_pos);
+    std::filesystem::copy_file(JULY_TEST_DATA "/tone.opus", opus_pos);
     {
         TagLib::FileRef ref(opus_pos.c_str(), false);
         REQUIRE_FALSE(ref.isNull());
@@ -761,7 +761,7 @@ TEST_CASE("Playback track switches isolate previous position, transport state, a
         if (delay_stream) {
             co_await gate;
         }
-        co_return Stream{.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3"};
+        co_return Stream{.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3"};
     };
     rig.service.on_lyrics = [](Track t) -> Task<Result<std::vector<LyricLine>>> {
         co_return std::vector<LyricLine>{{.time = 1.0, .text = "Lyric " + t.id}};
@@ -998,7 +998,7 @@ TEST_CASE("Playback track switches isolate previous position, transport state, a
 }
 
 TEST_CASE("Playback retries once on HTTP 403 stream failure and releases spool when retries are exhausted") {
-    std::ifstream input(LYREN_TEST_DATA "/tone.opus", std::ios::binary);
+    std::ifstream input(JULY_TEST_DATA "/tone.opus", std::ios::binary);
     const std::string opus{std::istreambuf_iterator<char>(input), {}};
     REQUIRE(opus.size() > 1024);
 
@@ -1181,7 +1181,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     int local_reqs = 0;
     test::Gate netease_gate, local_gate;
     bool delay_netease = true;
-    Stream next_stream{.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "lossless"};
+    Stream next_stream{.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "lossless"};
     rig.service.on_stream = [&](Track, Quality q) -> Task<Result<Stream>> {
         netease_reqs.push_back(q);
         if (delay_netease) {
@@ -1192,10 +1192,10 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     local_srv.on_stream = [&](Track, Quality) -> Task<Result<Stream>> {
         ++local_reqs;
         co_await local_gate;
-        co_return Stream{.url = "file://" LYREN_TEST_DATA "/tone.flac"};
+        co_return Stream{.url = "file://" JULY_TEST_DATA "/tone.flac"};
     };
     kugou_srv.on_stream = [&](Track, Quality) -> Task<Result<Stream>> {
-        co_return Stream{.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3",
+        co_return Stream{.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3",
                          .level = "standard",
                          .available_qualities = static_cast<uint8_t>(quality_bit(Quality::standard) | quality_bit(Quality::exhigh) | quality_bit(Quality::lossless) |
                                                                      quality_bit(Quality::hires) | quality_bit(Quality::master))};
@@ -1232,7 +1232,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     // Mid-fetch switch whose replacement stream resolves synchronously still notifies and persists the track quality.
     rig.env.notices.clear();
     delay_netease = false;
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "exhigh"};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "exhigh"};
     set_quality(Quality::exhigh);
     CHECK(store.track_quality(online) == Quality::exhigh);
     REQUIRE_FALSE(rig.env.notices.empty());
@@ -1251,7 +1251,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     CHECK(netease_reqs.size() == 3);
     CHECK(store.track_quality(online) == Quality::lossless);
 
-    const Track local_track{.id = LYREN_TEST_DATA "/tone.flac", .title = "Local", .artist = "Artist", .duration = 1, .source = Source::local};
+    const Track local_track{.id = JULY_TEST_DATA "/tone.flac", .title = "Local", .artist = "Artist", .duration = 1, .source = Source::local};
     playback.play({local_track}, 0);
     REQUIRE(local_reqs == 1);
     set_quality(Quality::standard);
@@ -1290,7 +1290,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
 
     // Failed streams leave active_index() < 0; changing quality skips reload and clears stale stream_spec_.
     delay_netease = false;
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/missing-stream.mp3", .level = "lossless", .format = "flac", .bitrate = 1000};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/missing-stream.mp3", .level = "lossless", .format = "flac", .bitrate = 1000};
     playback.play({online}, 0);
     REQUIRE(wait_until([&] {
         return player.state() == audio::Player::State::failed;
@@ -1306,7 +1306,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
 
     netease_reqs.clear();
     store.set_track_quality(online, Quality::standard);
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "standard"};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "standard"};
     playback.play({online}, 0);
     REQUIRE(wait_until([&] {
         return player.state() == audio::Player::State::playing || player.state() == audio::Player::State::failed;
@@ -1336,7 +1336,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     };
     const uint64_t recent_ver_before = playback.recent_version();
     delay_netease = true;
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "lossless"};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "lossless"};
     seeks_before = seeked_positions.size();
     set_quality(Quality::lossless);
     REQUIRE(netease_gate.waiting());
@@ -1365,7 +1365,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
 
     // If the replacement quality stream fails to open/decode, the active quality keeps playing uninterrupted.
     rig.env.notices.clear();
-    next_stream = {.url = "file:///nonexistent/lyren-bad-quality-swap.flac", .level = "hires"};
+    next_stream = {.url = "file:///nonexistent/july-bad-quality-swap.flac", .level = "hires"};
     set_quality(Quality::hires);
     REQUIRE(wait_until([&] {
         return !rig.env.notices.empty();
@@ -1378,7 +1378,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     // signing in later clears stale available_qualities_ so higher tiers can be selected again.
     rig.env.notices.clear();
     const size_t seeks_before_cap = seeked_positions.size();
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "lossless"};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "lossless"};
     set_quality(Quality::master);
     CHECK(netease_reqs.back() == Quality::master);
     CHECK(player.state() == audio::Player::State::playing);
@@ -1397,7 +1397,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     // Per-song isolation: lowering song A to standard leaves untouched song B at highest available (master),
     // and jumping back to song A restores its saved standard tier.
     const Track song_b{.id = "q-other", .title = "Other", .artist = "Artist", .duration = 21};
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "standard"};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "standard"};
     seeks_before = seeked_positions.size();
     set_quality(Quality::standard);
     REQUIRE(wait_until([&] {
@@ -1412,7 +1412,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     CHECK(store.track_speed(online).value_or(0.f) == doctest::Approx(1.5f));
 
     netease_reqs.clear();
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "master"};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "master"};
     playback.play({online, song_b}, 1);
     REQUIRE(wait_until([&] {
         return player.state() == audio::Player::State::playing;
@@ -1422,7 +1422,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     CHECK(playback.speed() == doctest::Approx(1.0f));
     CHECK_FALSE(store.track_speed(song_b).has_value());
 
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "standard"};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "standard"};
     playback.jump(0);
     REQUIRE(wait_until([&] {
         return player.state() == audio::Player::State::playing && playback.level() == "standard";
@@ -1443,7 +1443,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
         return player.state() == audio::Player::State::paused;
     }));
     const double paused_at = playback.song_time();
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "hires"};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "hires"};
     seeks_before = seeked_positions.size();
     set_quality(Quality::hires);
     REQUIRE(wait_until([&] {
@@ -1458,7 +1458,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     // staying in the same clip window keeps file_pos = 5s; upgrading to a full stream seeks to song_time = 15s;
     // falling onto a different trial window restarts cleanly at clip start instead of jumping past EOF.
     const Track long_song{.id = "q2", .title = "Trial Song", .artist = "Artist", .duration = 180};
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "standard", .trial_start = 10.0, .trial = true};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "standard", .trial_start = 10.0, .trial = true};
     playback.play({long_song}, 0);
     REQUIRE(wait_until([&] {
         return player.state() == audio::Player::State::playing;
@@ -1477,7 +1477,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
 
     // Rapid double quality switch on a trial clip supersedes the in-flight reload and preserves clip position.
     delay_netease = true;
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "exhigh", .trial_start = 10.0, .trial = true};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "exhigh", .trial_start = 10.0, .trial = true};
     seeks_before = seeked_positions.size();
     set_quality(Quality::standard);
     REQUIRE(netease_gate.waiting());
@@ -1495,7 +1495,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     CHECK(playback.position() == doctest::Approx(5.0).epsilon(0.5));
     CHECK(playback.song_time() == doctest::Approx(15.0).epsilon(0.5));
 
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "lossless", .trial_start = 0.0, .trial = false};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "lossless", .trial_start = 0.0, .trial = false};
     seeks_before = seeked_positions.size();
     set_quality(Quality::lossless);
     REQUIRE(wait_until([&] {
@@ -1504,7 +1504,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     CHECK(playback.position() == doctest::Approx(15.0).epsilon(0.5));
     CHECK(playback.song_time() == doctest::Approx(15.0).epsilon(0.5));
 
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/seek-vbr.mp3", .level = "master", .trial_start = 30.0, .trial = true};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "master", .trial_start = 30.0, .trial = true};
     set_quality(Quality::master);
     REQUIRE(wait_until([&] {
         return player.state() == audio::Player::State::paused && playback.level() == "master";
@@ -1513,7 +1513,7 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     CHECK(playback.song_time() == doctest::Approx(30.0).epsilon(0.25));
 
     // Ended streams (after_track sleep timer) leave active_index() < 0; changing quality skips reload and clears stale stream_spec_.
-    next_stream = {.url = "file://" LYREN_TEST_DATA "/tone.flac", .level = "lossless", .format = "flac", .bitrate = 1000};
+    next_stream = {.url = "file://" JULY_TEST_DATA "/tone.flac", .level = "lossless", .format = "flac", .bitrate = 1000};
     playback.play({Track{.id = "q3", .title = "Short", .artist = "Artist", .duration = 1}}, 0);
     playback.set_sleep_after_track();
     REQUIRE(wait_until([&] {
@@ -1527,6 +1527,86 @@ TEST_CASE("Playback persists per-track quality, defaults untouched songs to high
     CHECK(playback.level().empty());
     CHECK(playback.stream_spec().format.empty());
     CHECK(playback.stream_spec().bitrate == 0);
+
+    // Default audio quality in config governs untouched tracks, hot-swaps active tracks without writing a per-track
+    // override, preserves explicit per-track overrides, skips redundant reloads when already at the clamped tier, and
+    // clears a track's override row once switched back to the current default.
+    const Track def_track{.id = "q-default-a", .title = "Default A", .artist = "Artist", .duration = 21};
+    const Track ovr_track{.id = "q-override-b", .title = "Override B", .artist = "Artist", .duration = 21};
+    auto set_default_quality = [&](Quality q) {
+        const Config::Playback prev = rig.config.playback;
+        rig.config.playback.quality = q;
+        playback.config_changed(&prev);
+    };
+
+    rig.config.playback.quality = Quality::exhigh;
+    netease_reqs.clear();
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3",
+                   .level = "exhigh",
+                   .available_qualities =
+                       static_cast<uint8_t>(quality_bit(Quality::standard) | quality_bit(Quality::higher) | quality_bit(Quality::exhigh) | quality_bit(Quality::lossless))};
+    playback.play({def_track, ovr_track}, 0);
+    REQUIRE(wait_until([&] {
+        return player.state() == audio::Player::State::playing && playback.level() == "exhigh";
+    }));
+    CHECK(netease_reqs.back() == Quality::exhigh);
+    CHECK_FALSE(store.track_quality(def_track).has_value());
+
+    // Raising default quality hot-swaps the untouched track seamlessly without writing a per-track override or toasting.
+    rig.env.notices.clear();
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3",
+                   .level = "lossless",
+                   .available_qualities =
+                       static_cast<uint8_t>(quality_bit(Quality::standard) | quality_bit(Quality::higher) | quality_bit(Quality::exhigh) | quality_bit(Quality::lossless))};
+    seeks_before = seeked_positions.size();
+    set_default_quality(Quality::lossless);
+    REQUIRE(wait_until([&] {
+        return seeked_positions.size() > seeks_before && playback.level() == "lossless" && player.state() == audio::Player::State::playing;
+    }));
+    CHECK(netease_reqs.back() == Quality::lossless);
+    CHECK_FALSE(store.track_quality(def_track).has_value());
+    CHECK(rig.env.notices.empty());
+
+    // Raising default further to master when the track only supports up to lossless skips redundant stream requests.
+    const size_t reqs_at_cap = netease_reqs.size();
+    set_default_quality(Quality::master);
+    CHECK(netease_reqs.size() == reqs_at_cap);
+    CHECK(playback.level() == "lossless");
+
+    // Switching a track manually stores an override; switching it back to the current default clears that override row.
+    set_default_quality(Quality::lossless);
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "standard"};
+    seeks_before = seeked_positions.size();
+    set_quality(Quality::standard);
+    REQUIRE(wait_until([&] {
+        return seeked_positions.size() > seeks_before && playback.level() == "standard";
+    }));
+    CHECK(store.track_quality(def_track) == Quality::standard);
+
+    // While overridden, changing the global default must leave the active track untouched.
+    const size_t reqs_with_override = netease_reqs.size();
+    set_default_quality(Quality::exhigh);
+    CHECK(netease_reqs.size() == reqs_with_override);
+    CHECK(playback.level() == "standard");
+
+    // Picking the current global default clears the per-track override so subsequent default changes apply again.
+    next_stream = {.url = "file://" JULY_TEST_DATA "/seek-vbr.mp3", .level = "exhigh"};
+    seeks_before = seeked_positions.size();
+    set_quality(Quality::exhigh);
+    REQUIRE(wait_until([&] {
+        return seeked_positions.size() > seeks_before && playback.level() == "exhigh";
+    }));
+    CHECK_FALSE(store.track_quality(def_track).has_value());
+
+    // Untouched pinned tracks follow config.playback.quality rather than hardcoding master.
+    {
+        Pins pins(rig.env, false);
+        netease_reqs.clear();
+        next_stream = {.url = "", .level = "exhigh"};
+        pins.set_tracks({&ovr_track, 1}, true);
+        REQUIRE_FALSE(netease_reqs.empty());
+        CHECK(netease_reqs.back() == Quality::exhigh);
+    }
 
     player.stop();
 }

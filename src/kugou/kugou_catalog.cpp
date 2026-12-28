@@ -10,7 +10,7 @@
 #include "core/i18n.hpp"
 #include "core/time.hpp"
 
-namespace lyren::kugou {
+namespace july::kugou {
 
     using namespace detail;
 
@@ -974,4 +974,4 @@ namespace lyren::kugou {
         co_return Result<void>{};
     }
 
-} // namespace lyren::kugou
+} // namespace july::kugou

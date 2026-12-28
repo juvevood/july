@@ -32,7 +32,7 @@
 #include "sys/paths.hpp"
 #include "temp_dir.hpp"
 
-using namespace lyren;
+using namespace july;
 using test::drew;
 using test::overlaps;
 using test::Scene;
@@ -950,7 +950,7 @@ TEST_CASE("stage lyric card selection previews and exports PNG to clipboard and 
     CHECK(drew(scene.last_offscreen_runs, "Midnight platform lights"));
     CHECK(drew(scene.last_offscreen_runs, "Quiet static on the wire"));
     CHECK(drew(scene.last_offscreen_runs, song0.title));
-    CHECK(drew(scene.last_offscreen_runs, "Lyren"));
+    CHECK(drew(scene.last_offscreen_runs, "July"));
 
     std::string err;
     const auto &bytes = scene.copied_data->bytes;
@@ -975,15 +975,15 @@ TEST_CASE("stage lyric card selection previews and exports PNG to clipboard and 
         scene.draw();
     }
 
-    // 4. Save PNG twice to XDG_PICTURES_DIR/Lyren/ and verify exclusive creation produces two distinct files.
+    // 4. Save PNG twice to XDG_PICTURES_DIR/July/ and verify exclusive creation produces two distinct files.
     test::TempDir temp_pics;
     test::ScopedEnv pictures("XDG_PICTURES_DIR", temp_pics.path.c_str());
-    const auto out_dir = temp_pics.path / "Lyren";
+    const auto out_dir = temp_pics.path / "July";
     auto saved_files = [&] {
         std::vector<std::filesystem::path> files;
         if (std::filesystem::is_directory(out_dir)) {
             for (const auto &entry : std::filesystem::directory_iterator(out_dir)) {
-                if (entry.path().extension() == ".png" && entry.path().filename().string().starts_with("lyren-lyrics-")) {
+                if (entry.path().extension() == ".png" && entry.path().filename().string().starts_with("july-lyrics-")) {
                     files.push_back(entry.path());
                 }
             }
@@ -1752,7 +1752,7 @@ TEST_CASE("stage inline quality switcher, audio info modal, and song menu show o
     CHECK_FALSE(drew(kg_qmenu, "Lossless (FLAC 16-bit)"));
     scene.key(XKB_KEY_Escape, 0, 1180, 760);
 
-    // 3b. Playback speed cascading submenu on active track keeps parent visible, persists per-track in lyren.db
+    // 3b. Playback speed cascading submenu on active track keeps parent visible, persists per-track in july.db
     //     without cluttering Stage, and resets to 1x on other songs.
     const auto song_menu_spd = scene.click(more, 1180, 760);
     const auto spd_entry = std::ranges::find_if(song_menu_spd, [](const ui::Painter::Run &run) {
@@ -1772,13 +1772,26 @@ TEST_CASE("stage inline quality switcher, audio info modal, and song menu show o
     scene.shell.playback.jump(0);
     CHECK(scene.shell.playback.speed() == doctest::Approx(1.0f));
 
-    // 4. Crossfade dropdown setting persists selected duration.
+    // 4. Default audio quality and Crossfade dropdown settings persist their selected values.
     scene.shell.stage.show(false);
     scene.shell.browser.open(Page::settings);
     scene.draw(1180, 760);
     const auto *pb_tab = scene.find("Playback");
     REQUIRE(pb_tab != nullptr);
     scene.click(*pb_tab, 1180, 760);
+    const auto *dq_lbl = scene.find("Default audio quality");
+    REQUIRE(dq_lbl != nullptr);
+    const auto dq_pill = std::ranges::find_if(scene.painter.runs(), [&](const auto &run) {
+        return !run.icon && run.text == "Master" && std::abs(run.box.y - dq_lbl->box.y) < 30.f;
+    });
+    REQUIRE(dq_pill != scene.painter.runs().end());
+    scene.click(*dq_pill, 1180, 760);
+    REQUIRE(scene.ui.menu_open());
+    const auto *dq_lossless = scene.find("Lossless (FLAC 16-bit)");
+    REQUIRE(dq_lossless != nullptr);
+    scene.click(*dq_lossless, 1180, 760);
+    CHECK(scene.setting_changes.back() == std::tuple<std::string, std::string, std::string>{"playback", "quality", "\"lossless\""});
+
     const auto *cf_lbl = scene.find("Crossfade");
     REQUIRE(cf_lbl != nullptr);
     const auto cf_pill = std::ranges::find_if(scene.painter.runs(), [&](const auto &run) {

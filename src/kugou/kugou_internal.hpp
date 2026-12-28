@@ -9,7 +9,7 @@
 #include "kugou/json.hpp"
 #include "kugou/kugou.hpp"
 
-namespace lyren::kugou::detail {
+namespace july::kugou::detail {
 
     using json::array;
     using json::count;
@@ -121,4 +121,4 @@ namespace lyren::kugou::detail {
         });
     }
 
-} // namespace lyren::kugou::detail
+} // namespace july::kugou::detail

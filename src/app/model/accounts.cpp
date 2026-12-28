@@ -574,7 +574,7 @@ namespace july {
                 sign_in_.error = result.error();
                 co_return env_.redraw();
             }
-            const std::string norm_url = std::string(lyren::get(probe->session(), "url"));
+            const std::string norm_url = std::string(july::get(probe->session(), "url"));
             Config::SubsonicServer srv{.name = display_name.empty() ? url_host_name(norm_url) : display_name, .url = norm_url, .username = username};
             auto added = on_upsert_subsonic(std::move(srv));
             if (!added) {
@@ -600,7 +600,7 @@ namespace july {
             co_return env_.redraw();
         }
         if (source.source == Source::subsonic && on_upsert_subsonic) {
-            const std::string norm_url = std::string(lyren::get(env_.provider(source).session(), "url"));
+            const std::string norm_url = std::string(july::get(env_.provider(source).session(), "url"));
             Config::SubsonicServer srv{.id = source.instance, .name = display_name.empty() ? url_host_name(norm_url) : display_name, .url = norm_url, .username = username};
             if (auto updated = on_upsert_subsonic(std::move(srv)); !updated) {
                 env_.notify(updated.error(), "triangle-alert", true);

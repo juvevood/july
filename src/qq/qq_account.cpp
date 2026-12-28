@@ -14,7 +14,7 @@
 #include "qq/auth.hpp"
 #include "qq/crypto.hpp"
 
-namespace lyren::qq {
+namespace july::qq {
 
     using namespace detail;
 
@@ -225,7 +225,7 @@ namespace lyren::qq {
                 return std::unexpected("QQ Music returned no playlist order result");
             }
             if (*d.retCode != 0) {
-                return std::unexpected(lyren::trf("QQ Music did not save the playlist order ({})", *d.retCode));
+                return std::unexpected(july::trf("QQ Music did not save the playlist order ({})", *d.retCode));
             }
             return {};
         });
@@ -799,7 +799,7 @@ namespace lyren::qq {
                 co_return QrStatus{.state = QrState::expired};
             }
             if (wx.code != 405 || wx.wx_code.empty()) {
-                co_return std::unexpected(lyren::trf("WeChat QR sign-in failed ({})", wx.code));
+                co_return std::unexpected(july::trf("WeChat QR sign-in failed ({})", wx.code));
             }
             auto reply =
                 co_await client.call({{"music.login.LoginServer", "Login", std::format(R"({{"code":{},"strAppid":"wx48db31d50e334801"}})", glz::write_json(wx.wx_code).value())}},
@@ -860,7 +860,7 @@ namespace lyren::qq {
             co_return QrStatus{.state = QrState::expired};
         }
         if (args[0] != "0") {
-            co_return std::unexpected(lyren::trf("QQ QR sign-in failed ({})", args[0]));
+            co_return std::unexpected(july::trf("QQ QR sign-in failed ({})", args[0]));
         }
         auto confirm = co_await ok(qr_confirmation(args[2]));
         confirm.cookie_jar = std::move(cookies);
@@ -1016,7 +1016,7 @@ namespace lyren::qq {
                 session["login_type"] = "1";
             }
             for (std::string_view key : {"refresh_key", "unionid", "encrypt_uin"}) {
-                if (lyren::get(session, key).empty()) {
+                if (july::get(session, key).empty()) {
                     if (const auto &prev = client.get(key); !prev.empty()) {
                         session[std::string(key)] = prev;
                     }
@@ -1064,4 +1064,4 @@ namespace lyren::qq {
         co_return;
     }
 
-} // namespace lyren::qq
+} // namespace july::qq
