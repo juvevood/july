@@ -54,43 +54,6 @@ const std::size_t icon_source_count = std::size(icon_sources);
 "
     @ONLY)
 
-# GNOME Shell extension: embed files under contrib/gnome-shell so July can install/update it from Settings.
-file(
-    GLOB GNOME_EXT_FILES CONFIGURE_DEPENDS
-    ${CMAKE_SOURCE_DIR}/contrib/gnome-shell/july-lyrics@huxint.github.io/*.js
-    ${CMAKE_SOURCE_DIR}/contrib/gnome-shell/july-lyrics@huxint.github.io/*.json
-    ${CMAKE_SOURCE_DIR}/contrib/gnome-shell/july-lyrics@huxint.github.io/*.css)
-list(SORT GNOME_EXT_FILES)
-set(gnome_ext_arrays "")
-set(gnome_ext_entries "")
-foreach(f ${GNOME_EXT_FILES})
-    get_filename_component(name ${f} NAME)
-    string(MAKE_C_IDENTIFIER ${name} id)
-    string(APPEND gnome_ext_arrays "static const unsigned char ext_${id}[] = {\n#embed \"july-lyrics@huxint.github.io/${name}\"\n};\n")
-    string(APPEND gnome_ext_entries "    {\"${name}\", {reinterpret_cast<const char *>(ext_${id}), sizeof(ext_${id})}},\n")
-endforeach()
-file(
-    CONFIGURE
-    OUTPUT
-    ${CMAKE_BINARY_DIR}/generated/gnome_extension_data.cpp
-    CONTENT
-    "// Generated from contrib/gnome-shell by CMakeLists.txt.
-#include \"sys/gnome_extension.hpp\"
-
-namespace july {
-namespace {
-${gnome_ext_arrays}
-const EmbeddedExtensionFile embedded_files[] = {
-${gnome_ext_entries}};
-} // namespace
-
-std::span<const EmbeddedExtensionFile> gnome_extension_files() {
-    return embedded_files;
-}
-} // namespace july
-"
-    @ONLY)
-
 # Core utilities, config and credential storage (no HTTP, audio, providers or graphics).
 add_library(
     july_core STATIC
@@ -141,8 +104,10 @@ add_library(
     src/media/types.cpp
     src/media/provider.cpp
     src/media/lyrics.cpp)
+add_dependencies(july_media july_ffmpeg)
+set_source_files_properties(src/audio/dec_mp4.cpp PROPERTIES INCLUDE_DIRECTORIES "${ffroot}/include")
 target_include_directories(july_media SYSTEM PUBLIC ${PIPEWIRE_INCLUDE_DIRS})
-target_link_libraries(july_media PUBLIC july_core PkgConfig::MEDIA ${PIPEWIRE_LINK_LIBRARIES} PRIVATE glaze)
+target_link_libraries(july_media PUBLIC july_core PkgConfig::MEDIA ${PIPEWIRE_LINK_LIBRARIES} PRIVATE glaze ${fflibs})
 # PipeWire's pkg-config emits -fno-strict-aliasing -fno-strict-overflow for spa/pod macros; scope them to output.cpp only.
 set_source_files_properties(src/audio/output.cpp PROPERTIES COMPILE_OPTIONS "${PIPEWIRE_CFLAGS_OTHER}")
 
@@ -170,6 +135,9 @@ add_library(
     src/kugou/lyrics.cpp
     src/bodian/client.cpp
     src/bodian/bodian.cpp
+    src/bili/wbi.cpp
+    src/bili/client.cpp
+    src/bili/bili.cpp
     src/subsonic/subsonic.cpp)
 target_link_libraries(july_providers PUBLIC july_media glaze)
 
@@ -225,9 +193,8 @@ add_library(
     src/app/model/browser.cpp
     src/app/model/accounts.cpp
     src/app/model/updates.cpp)
-set_source_files_properties(${CMAKE_BINARY_DIR}/generated/gnome_extension_data.cpp PROPERTIES COMPILE_OPTIONS "--embed-dir=${CMAKE_SOURCE_DIR}/contrib/gnome-shell")
 set_source_files_properties(src/app/model/updates.cpp PROPERTIES COMPILE_DEFINITIONS "JULY_VERSION=\"${PROJECT_VERSION}\"")
-target_link_libraries(july_model PUBLIC july_media PkgConfig::SDBUS PRIVATE glaze PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
+target_link_libraries(july_model PUBLIC july_media PkgConfig::SDBUS PRIVATE glaze PkgConfig::EXPAT PkgConfig::QRENCODE PkgConfig::SQLITE3 PkgConfig::TAGLIB)
 
 add_library(
     july_lib STATIC
@@ -346,8 +313,7 @@ if(BUILD_TESTING)
     if(JULY_TEST_GRAPHICS)
         add_executable(july_gfx_tests tests/test_gfx.cpp tests/test_view.cpp tests/test_view_stage.cpp tests/test_view_controls.cpp)
         target_link_libraries(july_gfx_tests PRIVATE july_lib july_test_main)
-        find_program(JULY_KWIN_WAYLAND kwin_wayland REQUIRED)
-        add_test(NAME graphics COMMAND sh ${CMAKE_SOURCE_DIR}/tests/test_gfx.sh $<TARGET_FILE:july_gfx_tests> ${JULY_KWIN_WAYLAND})
+        add_test(NAME graphics COMMAND $<TARGET_FILE:july_gfx_tests>)
         set_tests_properties(graphics PROPERTIES TIMEOUT 120)
     endif()
 endif()

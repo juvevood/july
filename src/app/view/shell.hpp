@@ -24,7 +24,6 @@ namespace july {
     enum class Page : uint8_t;
     class Bus;
     class GlobalShortcuts;
-    class GnomeExtension;
     class Images;
     class Pins;
     class Playback;

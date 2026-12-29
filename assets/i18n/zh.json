@@ -941,7 +941,7 @@
   "Clear config, accounts, local data, and cache, then quit": "清除配置, 账号, 本地数据与缓存并退出",
   "Delete all": "清除全部",
   "Delete all user data": "清除所有用户数据",
-  "This permanently removes July's config, saved accounts, local playlists, listening history, cache, and GNOME Shell extension, then quits July. Exported files in your Pictures and Music folders are kept.": "将永久删除 July 的配置, 登录凭据, 本地歌单, 听歌记录, 缓存与 GNOME 扩展并立即退出. 导出到图片和音乐目录的文件不会被删除",
+  "This permanently removes July's config, saved accounts, local playlists, listening history, and cache, then quits July. Exported files in your Pictures and Music folders are kept.": "将永久删除 July 的配置, 登录凭据, 本地歌单, 听歌记录与缓存并立即退出. 导出到图片和音乐目录的文件不会被删除",
   "Delete and quit": "清除并退出",
   "Scroll speed": "滚动速度",
   "By tag": "按标签",

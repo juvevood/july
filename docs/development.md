@@ -131,8 +131,7 @@ git config core.hooksPath .githooks
 | [src/gfx/](../src/gfx/) | `july_ui` | Vulkan 渲染上下文、自研着色器管线与多格式图像解码 |
 | [src/text/](../src/text/) | `july_ui` | Fontconfig 字体管理、HarfBuzz 整形、字形图集与 `nanosvg` 图标栅格化 |
 | [src/ui/](../src/ui/) | `july_ui` | 即时模式组件、明暗主题系统、动效曲线与快捷键管理 |
-| [src/sys/](../src/sys/) | `july_core` / `july_model` | TOML 配置、`systemd` 加密凭据 (`july_core`) 与 MPRIS、`july.Lyrics`、托盘、全局快捷键 (`july_model`) |
-| [contrib/gnome-shell/](../contrib/gnome-shell/) | — | GNOME Shell 45 – 50 桌面歌词扩展 (消费 `july.Lyrics` 与 MPRIS) |
+| [src/sys/](../src/sys/) | `july_core` / `july_model` | TOML 配置、`systemd` 加密凭据 (`july_core`) 与 MPRIS、托盘、全局快捷键 (`july_model`) |
 | [src/local/](../src/local/) | `july_model` | 本地音乐库扫描、`TagLib` 标签提取与 `inotify` 目录监听 |
 | [src/app/](../src/app/) | `july_lib` | 应用装配、图片工作池缓存、脚本回放与状态持久化 |
 | [src/app/model/](../src/app/model/) | `july_model` | 播放、跨平台匹配、本地歌单、离线固定、曲库、评论与社交状态机 |

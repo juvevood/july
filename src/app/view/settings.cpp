@@ -24,7 +24,6 @@
 #include "app/view/shell.hpp"
 #include "core/i18n.hpp"
 #include "local/local.hpp"
-#include "sys/gnome_extension.hpp"
 
 namespace july {
 
@@ -2102,8 +2101,8 @@ namespace july {
         }
         bool add_subsonic = false;
         if (accounts_.on_upsert_subsonic) {
-            add_subsonic = rows.button("add-subsonic", july::tr("Self-hosted server"), july::tr("Navidrome, Gonic, or any OpenSubsonic server"), july::tr("Add server"), "plus",
-                                       true, true);
+            add_subsonic =
+                rows.button("add-subsonic", july::tr("Self-hosted server"), july::tr("Navidrome, Gonic, or any OpenSubsonic server"), july::tr("Add server"), "plus", true, true);
         }
         if (remove_subsonic) {
             auto [inst, name] = std::move(*remove_subsonic);
@@ -2233,11 +2232,10 @@ namespace july {
         if (rows.button("config-file", july::tr("Config file"), july::tr("Corner radius and custom color overrides live here"), july::tr("Open"), "file-cog", false, false)) {
             shell_.open_config();
         }
-        if (rows.button("purge-data", july::tr("User data"), july::tr("Clear config, accounts, local data, and cache, then quit"), july::tr("Delete all"), "trash", false,
-                        true)) {
+        if (rows.button("purge-data", july::tr("User data"), july::tr("Clear config, accounts, local data, and cache, then quit"), july::tr("Delete all"), "trash", false, true)) {
             ui.confirm(std::string(july::tr("Delete all user data")),
-                       std::string(july::tr("This permanently removes July's config, saved accounts, local playlists, listening history, cache, and GNOME Shell extension, then "
-                                             "quits July. Exported files in your Pictures and Music folders are kept.")),
+                       std::string(july::tr("This permanently removes July's config, saved accounts, local playlists, listening history, and cache, then "
+                                            "quits July. Exported files in your Pictures and Music folders are kept.")),
                        std::string(july::tr("Delete and quit")), "trash", [this] {
                            shell_.purge_data();
                        });

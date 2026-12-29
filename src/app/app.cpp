@@ -75,7 +75,7 @@ namespace july {
     }
 
     Providers App::init_providers() {
-        Providers p{ncm_, qq_, qishui_, kugou_, bodian_};
+        Providers p{ncm_, qq_, qishui_, kugou_, bodian_, bili_};
         StringHashSet seen;
         for (const auto &srv : config_.config.subsonic) {
             if (srv.id.empty() || !seen.insert(srv.id).second) {
@@ -218,6 +218,7 @@ namespace july {
       qishui_(loop, http_),
       kugou_(loop, http_),
       bodian_(loop, http_),
+      bili_(loop, http_),
       local_(loop, &store_, {}, config_.config.local.album_group, config_.config.local.album_sort),
       images_(
           loop, http_, renderer_,

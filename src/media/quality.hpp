@@ -61,6 +61,7 @@ namespace july {
         switch (source) {
             case Source::netease:
             case Source::qq:
+            case Source::bilibili:
                 return all;
             case Source::kugou:
                 return all & ~quality_bit(Quality::higher);

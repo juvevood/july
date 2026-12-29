@@ -42,6 +42,10 @@ namespace july {
     };
 
     inline constexpr double min_scroll_speed = 0.5, max_scroll_speed = 3.0;
+    inline constexpr float min_playback_speed = 0.5f, max_playback_speed = 2.0f;
+    inline float clamp_playback_speed(float speed) {
+        return std::isfinite(speed) ? std::clamp(speed, min_playback_speed, max_playback_speed) : 1.f;
+    }
     inline double clamp_scroll_speed(double speed) {
         return std::isfinite(speed) ? std::clamp(speed, min_scroll_speed, max_scroll_speed) : 1.0;
     }
@@ -66,6 +70,7 @@ namespace july {
         } render;
         struct Playback {
             Quality quality = Quality::master; // default audio quality for tracks without a per-track preference
+            float speed = 1.0f;
             TrialMode trial = TrialMode::skip;
             bool normalize = false;     // apply the loudness gain the service reports for each track
             int cache_size = 512;       // persistent audio cache limit in MiB; 0 disables keeping tracks on disk

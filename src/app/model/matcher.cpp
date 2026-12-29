@@ -688,7 +688,7 @@ namespace july {
             }
             PlatformLyrics best;
             // Strict matching so cross-platform lyrics stay synchronized with the playing track.
-            for (size_t idx : top_matches(norm, res->tracks, true)) {
+            for (size_t idx : top_matches(search.norm, res->tracks, true)) {
                 Track cand = res->tracks[idx];
                 auto r = co_await provider.lyrics(cand);
                 if (!r || r->empty() || (!search.video_title.empty() && search.norm.duration && r->back().time > search.norm.duration + 2.0)) {
@@ -907,9 +907,8 @@ namespace july {
                 std::vector<LyricCandidate> found;
                 if (auto r = co_await local->lyrics(self); r && !r->empty()) {
                     const bool wt = has_word_timing(*r);
-                    const bool tr_has = has_translation(*r);
                     const bool rm_has = has_romanization(*r);
-                    found.push_back({.track = std::move(self), .lines = std::move(*r), .word_timed = wt, .has_translation = tr_has, .has_romanization = rm_has});
+                    found.push_back({.track = std::move(self), .lines = std::move(*r), .word_timed = wt, .has_romanization = rm_has});
                 }
                 co_return found;
             }(env.local, target));

@@ -433,6 +433,7 @@ namespace july {
 
     struct Stream {
         std::string url;
+        std::vector<std::string> headers;
         std::string level;                            // the quality the server granted
         std::string format;                           // container/codec reported by the service (e.g. "flac", "ogg", "mp3")
         int bitrate = 0;                              // kbps, 0 when unknown
