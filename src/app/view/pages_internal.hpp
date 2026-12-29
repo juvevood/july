@@ -198,13 +198,6 @@ namespace july::pages_detail {
         });
     }
 
-    inline std::string_view source_short_label(const Providers &providers, Source source, std::string_view instance) {
-        if (const auto *entry = providers.entry(source, instance)) {
-            return july::tr(entry->short_name);
-        }
-        return instance.empty() ? july::tr(platform(source).short_name) : instance;
-    }
-
     inline SmallText<24> format_listen_time(int64_t seconds) {
         if (seconds <= 0) {
             return small_format<24>("0m");

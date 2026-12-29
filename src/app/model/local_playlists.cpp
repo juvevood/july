@@ -339,9 +339,6 @@ namespace july {
                 return order;
             }
             for (const auto &entry : env.providers.entries()) {
-                if (entry.source == Source::local) {
-                    continue;
-                }
                 if (entry.provider->capabilities.supports_search(SearchKind::tracks)) {
                     order.push_back({entry.source, entry.instance});
                 }
@@ -378,7 +375,7 @@ namespace july {
                 }
             } else if (!entry.local_path.empty()) {
                 if (auto local_t = local::read_local_track(entry.local_path)) {
-                    if (!preferred_target || preferred_target->source == Source::local) {
+                    if (!preferred_target) {
                         resolved = std::move(*local_t);
                     } else {
                         resolved = co_await find_best_match(env, *local_t, *preferred_target);
