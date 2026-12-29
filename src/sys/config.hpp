@@ -116,6 +116,9 @@ namespace july {
         } desktop_lyrics;
         struct Local {
             std::vector<std::string> folders; // local music library folders to scan
+            LocalAlbumGroup album_group = LocalAlbumGroup::tag;
+            LocalAlbumSort album_sort = LocalAlbumSort::title;
+            bool operator==(const Local &) const = default;
         } local;
         struct SubsonicServer {
             std::string id;       // unique instance slug (ASCII [a-z0-9_-])

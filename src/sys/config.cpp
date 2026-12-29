@@ -55,6 +55,16 @@ struct glz::meta<july::Language> {
     using enum july::Language;
     static constexpr auto value = enumerate(en, zh);
 };
+template <>
+struct glz::meta<july::LocalAlbumGroup> {
+    using enum july::LocalAlbumGroup;
+    static constexpr auto value = enumerate(tag, folder, album);
+};
+template <>
+struct glz::meta<july::LocalAlbumSort> {
+    using enum july::LocalAlbumSort;
+    static constexpr auto value = enumerate(title, artist, date, modified);
+};
 
 namespace july {
 
