@@ -52,7 +52,7 @@ namespace july {
         Platform{Source::bilibili, "bilibili", "Bilibili", "Bilibili", "Scan with the Bilibili app", "source-bilibili"},
     };
 
-    // Metadata for every Source kind, including accountless and multi-instance kinds.
+    // Metadata for every Source kind, including the local library and multi-instance servers.
     inline constexpr std::array source_kinds{
         platforms[0],
         platforms[1],
