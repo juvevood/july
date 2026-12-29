@@ -587,10 +587,8 @@ namespace july {
         float tools_right = r.right();
         if (compact_override) {
             const float slots = step * (3.f * keep + comment_present * keep + aux_present + sleep_present * keep);
-            const float without_quality = 2.f * btn + group_gap + std::max(0.f, slots - step);
-            const float with_quality = without_quality + step;
-            const bool quality_fits = has_quality && keep > 0.5f && r.w >= with_quality;
-            tools_right = r.x + (r.w + (quality_fits ? with_quality : without_quality)) * 0.5f;
+            const float tools_w = 2.f * btn + group_gap + std::max(0.f, slots - step);
+            tools_right = r.x + (r.w + tools_w) * 0.5f;
         }
         const Rect slider{tools_right - slider_w, cy - 10, slider_w, 20};
         float volume = playback_.volume();

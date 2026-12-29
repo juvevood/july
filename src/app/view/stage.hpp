@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "app/state.hpp"
@@ -107,6 +108,7 @@ namespace july {
         void lyrics(ui::Ui &ui, ui::Rect r, float centered, float wrap_w, float stage_k);
         void update_chrome(ui::Ui &ui, ui::Rect strip, float up);
         void show_lyric_card(ui::Ui &ui);
+        void export_lyric_card(std::shared_ptr<LyricCard> card, bool copy, uint32_t serial);
 
         struct BackdropKey {
             uint32_t w = 0, h = 0;
@@ -120,6 +122,7 @@ namespace july {
             bool operator==(const BackdropKey &) const = default;
         };
 
+        std::shared_ptr<int> life_ = std::make_shared<int>(0);
         gfx::TextureId backdrop_tex_ = 0;
         bool backdrop_has_tex_ = false, backdrop_valid_ = false;
         uint32_t backdrop_w_ = 0, backdrop_h_ = 0;
@@ -132,8 +135,9 @@ namespace july {
         double drift_ = 0, drift_at_ = 0; // the immersive backdrop's slow drift: seconds played, and when last advanced
         double last_activity_ = -10.0;
         float last_px_ = -1.f, last_py_ = -1.f;
-        bool selecting_ = false, need_scroll_freeze_ = false;
+        bool selecting_ = false, need_scroll_freeze_ = false, exporting_ = false;
         std::inplace_vector<size_t, 10> selected_;
+        uint64_t selection_revision_ = 0;
         LyricAux aux_ = LyricAux::none;
         float cover_px_ = 64;
         uint32_t warmed_px_ = 0;
@@ -152,6 +156,7 @@ namespace july {
         int focus_ = 0; // what the view centres on: 2i is line i, 2i - 1 the pause before it
         bool ripple_ = false;
         double switched_ = -10, manual_until_ = 0, last_frame_ = 0;
+        std::jthread export_thread_;
     };
 
 } // namespace july

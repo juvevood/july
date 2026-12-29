@@ -218,6 +218,11 @@ namespace july {
         if (!silent_ && (!previous || pb.cache_size != previous->cache_size)) {
             audio::Spool::set_cache_limit(static_cast<uint64_t>(std::max(0, pb.cache_size)) << 20);
         }
+        if (previous && pb.speed != previous->speed && current()) {
+            player_.set_speed(track_speed(*current()));
+            invalidate_gapless();
+            schedule_prefetch();
+        }
         if (!previous || pb.output_device != previous->output_device || pb.rate_passthrough != previous->rate_passthrough || pb.exclusive != previous->exclusive) {
             player_.set_output(pb.output_device, pb.rate_passthrough, pb.exclusive);
         }
@@ -342,7 +347,7 @@ namespace july {
                 return audio::clamp_speed(*s);
             }
         }
-        return 1.f;
+        return env_.config.playback.speed;
     }
 
     void Playback::set_speed(float speed) {

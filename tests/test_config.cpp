@@ -343,3 +343,12 @@ TEST_CASE("interface scroll_speed parses and clamps to [0.5, 3.0]") {
     REQUIRE(high_cf.has_value());
     CHECK(high_cf->playback.crossfade == max_crossfade_seconds);
 }
+
+TEST_CASE("playback speed parses") {
+    auto config = parse_config("[playback]\nspeed = 1.5\n");
+    REQUIRE(config.has_value());
+    CHECK(config->playback.speed == doctest::Approx(1.5));
+    auto high = parse_config("[playback]\nspeed = 3.0\n");
+    REQUIRE(high.has_value());
+    CHECK(high->playback.speed == doctest::Approx(max_playback_speed));
+}

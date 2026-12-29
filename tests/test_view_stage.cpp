@@ -484,6 +484,7 @@ TEST_CASE("queue drag reordering and stage lyric layout transitions") {
         scene.shell.stage.show(true);
         scene.shell.playback.play({song}, 0);
         scene.shell.playback.seek(1.0 + 75 * 4.0);
+        scene.shell.stage.set_aux(LyricAux::translation);
         for (int i = 0; i < 60; ++i) {
             scene.draw_dt(1180, 760, 0.02);
         }
@@ -880,8 +881,8 @@ TEST_CASE("stage lyric card selection previews and exports PNG to clipboard and 
     const auto *line0 = scene.find("Midnight platform lights");
     REQUIRE(line0 != nullptr);
     const auto stale_menu = scene.click(line0->box.x + 12, line0->box.y + 8, 1180, 760, BTN_RIGHT);
-    REQUIRE(drew(stale_menu, "Share lyric card"));
-    const auto *stale_share = scene.find("Share lyric card");
+    REQUIRE(drew(stale_menu, "Preview lyric card"));
+    const auto *stale_share = scene.find("Preview lyric card");
     REQUIRE(stale_share != nullptr);
     scene.shell.playback.jump(1);
     scene.click(*stale_share);
@@ -893,8 +894,8 @@ TEST_CASE("stage lyric card selection previews and exports PNG to clipboard and 
     line0 = scene.find("Midnight platform lights");
     REQUIRE(line0 != nullptr);
     const auto menu = scene.click(line0->box.x + 12, line0->box.y + 8, 1180, 760, BTN_RIGHT);
-    REQUIRE(drew(menu, "Share lyric card"));
-    const auto *share_item = scene.find("Share lyric card");
+    REQUIRE(drew(menu, "Preview lyric card"));
+    const auto *share_item = scene.find("Preview lyric card");
     REQUIRE(share_item != nullptr);
     const auto selecting = scene.click(*share_item);
     CHECK(scene.shell.stage.selecting());
@@ -1328,15 +1329,29 @@ TEST_CASE("play mode uses immediate tooltip without stacking toasts, fullscreen 
     scene.draw();
     const auto stage_runs = scene.draw();
     CHECK(drew(stage_runs, "Original line"));
-    CHECK(drew(stage_runs, "Translated line"));
     const auto *aux_btn = scene.find("languages", true);
     REQUIRE(aux_btn != nullptr);
-    CHECK(aux_btn->box.y >= 760.f - PlayerBar::height); // in the player bar, not floating beside the lyrics
+    scene.click(*aux_btn);
+    CHECK(scene.shell.stage.aux() == LyricAux::translation);
+    aux_btn = scene.find("languages", true);
+    REQUIRE(aux_btn != nullptr);
     scene.click(*aux_btn);
     CHECK(scene.shell.stage.aux() == LyricAux::romanization);
+    aux_btn = scene.find("languages", true);
+    REQUIRE(aux_btn != nullptr);
     scene.click(*aux_btn);
     CHECK(scene.shell.stage.aux() == LyricAux::both);
-    CHECK(scene.find("image", true) == nullptr); // player bar omits the share lyric card button
+    CHECK(drew(scene.draw(), "Translated line"));
+    aux_btn = scene.find("languages", true);
+    REQUIRE(aux_btn != nullptr);
+    scene.click(*aux_btn);
+    CHECK(scene.shell.stage.aux() == LyricAux::none);
+    for (int i = 0; i < 3; ++i) {
+        aux_btn = scene.find("languages", true);
+        REQUIRE(aux_btn != nullptr);
+        scene.click(*aux_btn);
+    }
+    CHECK(scene.shell.stage.aux() == LyricAux::both);
 
     const auto *lyric_run = scene.find("Original line");
     REQUIRE(lyric_run != nullptr);

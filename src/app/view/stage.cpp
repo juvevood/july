@@ -140,6 +140,7 @@ namespace july {
         if (lines.empty() || (expected_serial != 0 && expected_serial != playback_.lyrics_serial())) {
             return;
         }
+        ++selection_revision_;
         selecting_ = need_scroll_freeze_ = true;
         int seed = initial_index;
         if (seed < 0 || static_cast<size_t>(seed) >= lines.size()) {
@@ -174,8 +175,20 @@ namespace july {
         if (!has_t && !has_r) {
             set_aux(LyricAux::none);
         } else if (has_t && has_r) {
-            constexpr std::array cycle{LyricAux::translation, LyricAux::romanization, LyricAux::both, LyricAux::none};
-            set_aux(cycle[(std::to_underlying(aux_) + 1) % cycle.size()]);
+            switch (aux_) {
+                case LyricAux::none:
+                    set_aux(LyricAux::translation);
+                    break;
+                case LyricAux::translation:
+                    set_aux(LyricAux::romanization);
+                    break;
+                case LyricAux::romanization:
+                    set_aux(LyricAux::both);
+                    break;
+                case LyricAux::both:
+                    set_aux(LyricAux::none);
+                    break;
+            }
         } else if (has_t) {
             set_aux(wants_translation(aux_) ? LyricAux::none : LyricAux::translation);
         } else {
@@ -1464,10 +1477,12 @@ namespace july {
                     auto pos = std::ranges::lower_bound(selected_, i);
                     if (pos != selected_.end() && *pos == i) {
                         selected_.erase(pos);
+                        ++selection_revision_;
                     } else if (selected_.size() >= selected_.capacity()) {
                         ui.toast(july::trf("Select up to {} lines", selected_.capacity()), "image");
                     } else {
                         selected_.insert(pos, i);
+                        ++selection_revision_;
                     }
                 } else {
                     // A preview clip ends long before the song does; a line beyond it must not end the song.

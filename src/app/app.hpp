@@ -161,6 +161,7 @@ namespace july {
         qishui::Qishui qishui_;
         kugou::Kugou kugou_;
         bodian::Bodian bodian_;
+        bili::Bilibili bili_;
         local::LocalLibrary local_;
         std::vector<std::unique_ptr<subsonic::Subsonic>> subsonic_providers_;
         std::vector<std::unique_ptr<subsonic::Subsonic>> retired_subsonic_;

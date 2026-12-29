@@ -37,7 +37,6 @@
 #include "core/i18n.hpp"
 #include "local/local.hpp"
 #include "sys/bus.hpp"
-#include "sys/gnome_extension.hpp"
 #include "sys/paths.hpp"
 #include "sys/portal_shortcuts.hpp"
 #include "ui/shortcuts.hpp"
