@@ -663,7 +663,7 @@ namespace july {
                     }
                 }
             }
-            if (under > 0.5f && !track->album.empty() && !track->album_id.empty()) {
+            if (under > 0.5f && !track->album.empty() && has_album(*track)) {
                 const float aw = p.measure(track->artist, {.size = cap.sub});
                 const float sep_w = p.measure(" · ", {.size = cap.sub});
                 const float alb_x = cap.x + aw + sep_w;
@@ -679,13 +679,9 @@ namespace july {
                         p.rect({alr.x, cap.y + cap.gap + 3, alb_w, 1}, t.text_dim.with_alpha(0.6f * bhot));
                     }
                     if (bit.clicked) {
-                        browser_.open(Page::album, {.kind = CardKind::album,
-                                                    .source = track->source,
-                                                    .instance = track->instance,
-                                                    .id = track->album_id,
-                                                    .title = track->album,
-                                                    .subtitle = track->artist,
-                                                    .cover = track->cover});
+                        if (Card card = album_card(*track); !card.id.empty()) {
+                            browser_.open(Page::album, card);
+                        }
                     }
                 }
             }

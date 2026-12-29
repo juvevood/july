@@ -36,6 +36,19 @@ namespace july {
         shuffle
     };
 
+    enum class LocalAlbumGroup : uint8_t {
+        tag,
+        folder,
+        album
+    };
+
+    enum class LocalAlbumSort : uint8_t {
+        title,
+        artist,
+        date,
+        modified
+    };
+
     struct Platform {
         Source source;
         std::string_view id, name, short_name, scan_hint;
