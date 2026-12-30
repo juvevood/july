@@ -14,6 +14,34 @@
 * Apply configured sung and unsung lyric colors consistently in previews and lyric views.
 * Strengthen cover-derived color adaptation in the lyric-stage background.
 
+## [0.1.22](https://github.com/juvevood/july/compare/v0.1.21...v0.1.22) (2026-12-30)
+
+
+### Features
+
+* integrate Bilibili and remove GNOME support ([72fdf2d](https://github.com/juvevood/july/commit/72fdf2dc2dc632b6710d7dc596ff5981ac85ceca))
+* **local:** add album grouping, sorting, and date sections ([8c2b7dc](https://github.com/juvevood/july/commit/8c2b7dc4ed7f6ce19f7d5a65d99d5e103ca41674)), closes [#51](https://github.com/juvevood/july/issues/51)
+* **playback,settings:** add configurable default audio quality ([9ab58c8](https://github.com/juvevood/july/commit/9ab58c80496e42995a499f2f63b1b6a3bae3d714))
+* **playback,ui:** hot-swap audio quality, persist per-track speed, and polish menus ([19d32fa](https://github.com/juvevood/july/commit/19d32fa76e0079251434b829f1bc47de09612fb4))
+* **playback,ui:** persist per-track audio quality, switch seamlessly, and simplify crossfade ([6ac8d4e](https://github.com/juvevood/july/commit/6ac8d4e743f03bc00c3d75bfdeb38f887758c168))
+* **ui,settings:** add cascading submenus, refine pickers, theme, and recommend cards ([a5b8604](https://github.com/juvevood/july/commit/a5b860487bb93b64fc8f0456f828daddf73e258b))
+* **ui,settings:** add staggered motorized EQ wave and tactile fader spring physics ([c0dfc0a](https://github.com/juvevood/july/commit/c0dfc0abbd620913ebd737b77ebf2228562ee0de))
+* **ui,settings:** upgrade settings pickers, overlays, and tactile faders ([1352261](https://github.com/juvevood/july/commit/1352261a4b44b2990ac29639f0116538245f9288))
+
+
+### Bug Fixes
+
+* **ci:** fix probe check ([9cfa3b8](https://github.com/juvevood/july/commit/9cfa3b8a6ea727d6e1b9b479da7061cd8dddd627))
+* **matcher:** use trivial Span instead of std::pair in thread_local inplace_vector ([0c72001](https://github.com/juvevood/july/commit/0c720017b24f13e5a1cca39b074af213476ffa91)), closes [#49](https://github.com/juvevood/july/issues/49)
+* **ui,settings:** reserve chevrons-up-down for wheel-steppable selectors ([fb279fc](https://github.com/juvevood/july/commit/fb279fca0adaf220d092d8c375853ebe33a2a7ac))
+
+
+### Refactoring
+
+* **local:** make local library a resident feature instead of a platform ([6e90ca7](https://github.com/juvevood/july/commit/6e90ca718482cf542eb13b6a03c61f77c7c689c6))
+* **ui,settings:** trim redundant setting descriptions and tighten hints ([0074232](https://github.com/juvevood/july/commit/00742325cff9fb9b715e9d912020969b4131e4f1))
+* **ui:** remove drop shadows from shared UI components and overlays ([4bf9c2f](https://github.com/juvevood/july/commit/4bf9c2faecbabe489b57ce4aeb34d4d1d5ac0ac1))
+
 ## [0.1.21](https://github.com/juvevood/july/compare/v0.1.20...v0.1.21) (2026-12-27)
 
 
